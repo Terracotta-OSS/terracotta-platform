@@ -120,6 +120,9 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
             }
           });
     }
+
+    ensureRelayIsDisabledBeforeSettingReplica(originalCluster, updatedCluster);
+
     if (updatedCluster.equals(originalCluster)) {
       String message = "The requested update will not result in any change to the cluster configuration.";
       output.out(message);
@@ -314,6 +317,21 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
           "=======================================================================================" + lineSeparator() +
           "IMPORTANT: A manual restart of nodes: " + toString(cannotRestart) + " will be required to apply the changes" + lineSeparator() +
           "=======================================================================================" + lineSeparator());
+    }
+  }
+
+  /**
+   * Relay and replica cannot be changed in the same command, relay nodes are not contacted to apply configuration changes,
+   * they only get them by restarting and syncing from the active. Once a stripe has a replica, its other nodes restart
+   * in diagnostic mode, so a relay node that missed the change would never be able to sync it.
+   * Relay must be disabled on all nodes first, then replica can be set in a separate command.
+   */
+  private void ensureRelayIsDisabledBeforeSettingReplica(Cluster original, Cluster updated) {
+    List<String> relayNodes = original.getNodes().stream().filter(DisasterRecoveryMode::isRelay).map(Node::getName).collect(toList());
+    List<String> replicaNodes = updated.getNodes().stream().filter(DisasterRecoveryMode::isReplica).map(Node::getName).collect(toList());
+    if (!relayNodes.isEmpty() && !replicaNodes.isEmpty()) {
+      throw new IllegalStateException("Cannot set replica on nodes: " + toString(replicaNodes) + " while relay is enabled on nodes: " + toString(relayNodes) + ". " +
+        "Please disable relay on all nodes first, then set replica in a separate command.");
     }
   }
 }
