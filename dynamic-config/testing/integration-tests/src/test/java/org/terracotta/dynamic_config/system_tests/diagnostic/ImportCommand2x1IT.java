@@ -37,14 +37,13 @@ public class ImportCommand2x1IT extends DynamicConfigIT {
 
   @Test
   public void test_import() throws Exception {
-    getUpcomingCluster("localhost", getNodePort()).toProperties(false, true, true);
-
-    Path configFile = copyConfigProperty("/config-property-files/import2x1.properties");
-    assertThat(configTool("import", "-f", configFile.toString()), is(successful()));
+    Path importFile = copyConfigProperty("/config-property-files/import2x1.properties");
+    assertThat(configTool("import", "-f", importFile.toString()), is(successful()));
 
     Properties after = getUpcomingCluster("localhost", getNodePort()).toProperties(false, true, true);
 
-    Properties expected = Props.load(configFile);
+    Path expectedFile = copyConfigProperty("/config-property-files/expected-import2x1.properties");
+    Properties expected = Props.load(expectedFile);
     Stream.of("cluster-uid",
         "stripe.1.stripe-uid",
         "stripe.2.stripe-uid",
