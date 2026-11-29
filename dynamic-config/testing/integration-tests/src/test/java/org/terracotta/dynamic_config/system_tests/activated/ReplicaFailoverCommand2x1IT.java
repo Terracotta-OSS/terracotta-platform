@@ -17,6 +17,7 @@
 package org.terracotta.dynamic_config.system_tests.activated;
 
 import org.junit.Before;
+import org.junit.Ignore;
 import org.junit.Test;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
 import org.terracotta.dynamic_config.test_support.DynamicConfigIT;
@@ -28,6 +29,7 @@ import static org.hamcrest.Matchers.not;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.containsOutput;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.successful;
 
+@Ignore("need recent core")
 @ClusterDefinition(stripes = 2, autoStart = false)
 public class ReplicaFailoverCommand2x1IT extends DynamicConfigIT {
   @Before
@@ -45,6 +47,8 @@ public class ReplicaFailoverCommand2x1IT extends DynamicConfigIT {
   @Test
   public void testUnsetReplicaFailover() {
     assertThat(configTool("replica-failover", "-connect-to", "localhost:" + getNodePort()), is(successful()));
+    waitForActive(1, 1);
+    waitForActive(2, 1);
     assertThat(configTool("get", "-s", "localhost:" + getNodePort(1, 1), "-c", "replica"), containsOutput("replica=false"));
   }
 
@@ -52,6 +56,9 @@ public class ReplicaFailoverCommand2x1IT extends DynamicConfigIT {
   public void testUnsetReplicaFailoverWithPartialPrepareFailure() {
     assertThat(configTool("set", "-s", "localhost:" + getNodePort(1, 1), "-c", "stripe.1.node.1.tc-properties.org.terracotta.ReplicaSimulationHandler.action=prepare-failure"), is(successful()));
     assertThat(configTool("replica-failover", "-connect-to", "localhost:" + getNodePort()), containsOutput("Two-Phase commit failed"));
+    // the failover is done by the action before the unset: nodes are ACTIVE even if the unset failed in prepare
+    waitForActive(1, 1);
+    waitForActive(2, 1);
     assertThat(configTool("get", "-s", "localhost:" + getNodePort(1, 1), "-c", "replica"), containsOutput("replica=true"));
     assertThat(configTool("unset", "-connect-to", "localhost:" + getNodePort(), "-setting", "tc-properties.org.terracotta.ReplicaSimulationHandler.action"), is(successful()));
     assertThat(configTool("replica-failover", "-connect-to", "localhost:" + getNodePort()), is(successful()));
@@ -64,6 +71,9 @@ public class ReplicaFailoverCommand2x1IT extends DynamicConfigIT {
     assertThat(configTool("replica-failover", "-connect-to", "localhost:" + getNodePort()),
       allOf(not(successful()),
         containsOutput("Commit failed for node"), containsOutput("run the 'repair' command")));
+    // the failover is done by the action before the unset: nodes are ACTIVE even if the unset failed in commit
+    waitForActive(1, 1);
+    waitForActive(2, 1);
     assertThat(configTool("repair", "-s", "localhost:" + getNodePort(1, 1)),
       allOf(containsOutput("Repairing configuration by running a commit"),
         containsOutput("Configuration is repaired")));
@@ -77,6 +87,9 @@ public class ReplicaFailoverCommand2x1IT extends DynamicConfigIT {
       allOf(not(successful()),
         containsOutput("Commit failed for node localhost:" + getNodePort(2, 1)),
         containsOutput("run the 'repair' command")));
+    // the failover is done by the action before the unset: nodes are ACTIVE even if the unset failed in commit
+    waitForActive(1, 1);
+    waitForActive(2, 1);
     assertThat(configTool("repair", "-f", "commit", "-s", "localhost:" + getNodePort(1, 1)),
       allOf(containsOutput("Repairing configuration by running a commit"),
         containsOutput("Configuration is repaired")));
