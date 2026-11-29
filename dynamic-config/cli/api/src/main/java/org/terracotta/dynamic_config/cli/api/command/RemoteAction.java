@@ -100,6 +100,7 @@ import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.RELAY;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_START;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE_SUSPENDED;
 import static org.terracotta.diagnostic.model.LogicalServerState.SYNCHRONIZING;
@@ -177,7 +178,7 @@ public abstract class RemoteAction implements Runnable {
         // In dynamic config, restarted means that a node has reach a state that is after the STARTING state
         // and has consequently bootstrapped the configuration from Nomad.
         EnumSet.of(ACTIVE, ACTIVE_RECONNECTING, ACTIVE_SUSPENDED, PASSIVE, PASSIVE_SUSPENDED, SYNCHRONIZING,
-          RELAY, REPLICA_SUSPENDED, REPLICA, DIAGNOSTIC));
+          RELAY, REPLICA_START, REPLICA_SUSPENDED, REPLICA, DIAGNOSTIC));
     output.info("All nodes came back up");
   }
 
@@ -802,7 +803,7 @@ public abstract class RemoteAction implements Runnable {
 
   protected final void ensureClusterIsReadyForChange(Cluster cluster, Map<Endpoint, LogicalServerState> onlineNodes, boolean requireAllNodesAlive) {
     if (isReplicaCluster(cluster)) {
-      // check if each stripe has one server in replica_suspended, passive-replica, or active after a replica failover
+      // check if each stripe has one server in replica-start, passive-replica, or active after a replica failover
       ensureReplicasAreAllOnline(cluster, onlineNodes);
       if (requireAllNodesAlive) {
         ensureAllNodesAreOnline(cluster, onlineNodes);
@@ -875,7 +876,7 @@ public abstract class RemoteAction implements Runnable {
       throw new IllegalStateException("Expected 1 replica per stripe, but found no online node.");
     }
     // replicas == nodes in replica states, or already promoted to ACTIVE by a replica failover
-    List<String> replicas = onlineNodes.entrySet().stream().filter(e -> e.getValue().isActive() || e.getValue().isReplica() || e.getValue().isReplicaSuspended()).map(Map.Entry::getKey).map(Endpoint::getNodeName).collect(toList());
+    List<String> replicas = onlineNodes.entrySet().stream().filter(e -> e.getValue().isActive() || e.getValue().isReplica() || e.getValue().isReplicaStart()).map(Map.Entry::getKey).map(Endpoint::getNodeName).collect(toList());
     // Check for stripe count. Whether there is a pending dynamic config change or not, the stripe count is not changing.
     // The stripe count only changes in case of a runtime topology change, which is another case.
     if (cluster.getStripeCount() != replicas.size()) {

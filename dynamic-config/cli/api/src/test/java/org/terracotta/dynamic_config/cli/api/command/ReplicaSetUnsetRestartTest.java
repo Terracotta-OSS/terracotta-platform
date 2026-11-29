@@ -64,6 +64,7 @@ import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.RELAY;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_START;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
 import static org.terracotta.dynamic_config.api.model.Testing.newTestCluster;
 import static org.terracotta.dynamic_config.api.model.Testing.newTestStripe;
@@ -104,7 +105,7 @@ public class ReplicaSetUnsetRestartTest extends BaseTest {
     verify(restartService).restartNodes(
       argThat(endpoints -> names(endpoints).equals(Set.of("node1", "node2"))),
       any(),
-      eq(EnumSet.of(REPLICA_SUSPENDED, REPLICA, DIAGNOSTIC))
+      eq(EnumSet.of(REPLICA_START, REPLICA, REPLICA_SUSPENDED, DIAGNOSTIC))
     );
 
     // Verified that info message for replica conversion restart was output
@@ -197,7 +198,7 @@ public class ReplicaSetUnsetRestartTest extends BaseTest {
     verify(restartService).restartNodes(
       argThat(endpoints -> names(endpoints).equals(Set.of("node1", "node2", "node3", "node4"))),
       any(),
-      eq(EnumSet.of(REPLICA_SUSPENDED, REPLICA, DIAGNOSTIC))
+      eq(EnumSet.of(REPLICA_START, REPLICA, REPLICA_SUSPENDED, DIAGNOSTIC))
     );
   }
 

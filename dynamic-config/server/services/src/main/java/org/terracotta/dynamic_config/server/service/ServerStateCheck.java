@@ -31,7 +31,7 @@ import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.RELAY;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
-import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_START;
 import static org.terracotta.diagnostic.model.LogicalServerState.SYNCHRONIZING;
 
 /**
@@ -56,7 +56,7 @@ class ServerStateCheck implements NomadPermissionChangeProcessor.Check {
       SYNCHRONIZING,
       RELAY,
       // we allow change through diagnostic channel to happen if the server is in one of the these states:
-      REPLICA_SUSPENDED,
+      REPLICA_START,
       REPLICA
   );
 

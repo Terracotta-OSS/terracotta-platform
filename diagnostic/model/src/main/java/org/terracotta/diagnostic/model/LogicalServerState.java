@@ -44,9 +44,14 @@ public enum LogicalServerState {
   RELAY("RELAY", "PASSIVE-RELAY"),
 
   /**
-   * Server configured as a replica in the suspended state, requesting to receive data from a relay server
+   * Replica or Replica-start server is blocked because of consistency votes
    */
-  REPLICA_SUSPENDED("REPLICA_SUSPENDED", "PASSIVE-REPLICA-START"),
+  REPLICA_SUSPENDED("REPLICA_SUSPENDED"),
+
+  /**
+   * Server configured as a replica that has no data yet, requesting to receive data from a relay server
+   */
+  REPLICA_START("REPLICA_START", "PASSIVE-REPLICA-START"),
 
   /**
    * Server configured as a replica in the final state, ready to receive data from a relay server
@@ -130,6 +135,8 @@ public enum LogicalServerState {
       return LogicalServerState.ACTIVE_SUSPENDED;
     } else if (parsedLogicalServerState == LogicalServerState.PASSIVE && isBlocked) {
       return LogicalServerState.PASSIVE_SUSPENDED;
+    } else if ((parsedLogicalServerState == LogicalServerState.REPLICA || parsedLogicalServerState == LogicalServerState.REPLICA_START) && isBlocked) {
+      return LogicalServerState.REPLICA_SUSPENDED;
     } else if (parsedLogicalServerState == LogicalServerState.STARTING && isBlocked) {
       return LogicalServerState.START_SUSPENDED;
     } else return parsedLogicalServerState;
@@ -164,11 +171,15 @@ public enum LogicalServerState {
   }
 
   public boolean isBlocked() {
-    return this == START_SUSPENDED || this == ACTIVE_SUSPENDED || this == PASSIVE_SUSPENDED;
+    return this == START_SUSPENDED || this == ACTIVE_SUSPENDED || this == PASSIVE_SUSPENDED || this == REPLICA_SUSPENDED;
   }
 
   public boolean isRelay() {
     return this == RELAY;
+  }
+
+  public boolean isReplicaStart() {
+    return this == REPLICA_START;
   }
 
   public boolean isReplicaSuspended() {

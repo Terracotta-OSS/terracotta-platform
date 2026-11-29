@@ -45,9 +45,8 @@ import static org.mockito.Mockito.when;
 import static org.terracotta.diagnostic.model.LogicalServerState.ACTIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
-import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
-import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_START;
 import static org.terracotta.diagnostic.model.LogicalServerState.UNREACHABLE;
 import static org.terracotta.dynamic_config.api.model.Testing.newTestCluster;
 import static org.terracotta.dynamic_config.api.model.Testing.newTestStripe;
@@ -150,7 +149,7 @@ public class ReplicaFailoverActionTest extends BaseTest {
   @Test
   public void test_replica_failover_calls_replicaFailoverToActive_on_all_replica_or_replica_start_nodes() {
     when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(REPLICA, ACTIVE);
-    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(REPLICA_SUSPENDED, ACTIVE);
+    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(REPLICA_START, ACTIVE);
 
     ReplicaFailoverAction command = command();
     command.setNodes(singletonList(HostPort.create("localhost", 9410)));

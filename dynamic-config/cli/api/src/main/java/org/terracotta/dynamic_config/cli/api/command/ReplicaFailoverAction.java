@@ -73,7 +73,7 @@ public class ReplicaFailoverAction extends RemoteAction {
     }
     validateStripes(originalCluster, allNodes);
 
-    Set<Endpoint> nodesToPromote = filter(allNodes, (endpoint, state) -> state.isReplica() || state.isReplicaSuspended()).keySet();
+    Set<Endpoint> nodesToPromote = filter(allNodes, (endpoint, state) -> state.isReplica() || state.isReplicaStart() || state.isReplicaSuspended()).keySet();
     triggerFailover(nodesToPromote);
     waitForFailover(nodesToPromote);
 
@@ -160,7 +160,7 @@ public class ReplicaFailoverAction extends RemoteAction {
   }
 
   private static boolean isAcceptedPrimaryStates(LogicalServerState state) {
-    return state.isActive() || state.isReplica() || state.isReplicaSuspended();
+    return state.isActive() || state.isReplica() || state.isReplicaStart() || state.isReplicaSuspended();
   }
 
 }
