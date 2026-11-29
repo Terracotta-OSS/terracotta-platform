@@ -37,11 +37,15 @@ import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.terracotta.diagnostic.model.LogicalServerState.ACTIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
+import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
+import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
 import static org.terracotta.diagnostic.model.LogicalServerState.UNREACHABLE;
@@ -114,6 +118,10 @@ public class ReplicaFailoverActionTest extends BaseTest {
     when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(REPLICA, ACTIVE);
     when(diagnosticServiceMock("localhost", 9412).getLogicalServerState()).thenReturn(DIAGNOSTIC);
     when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(ACTIVE);
+    doAnswer(invocation -> {
+      when(diagnosticServiceMock("localhost", 9412).getLogicalServerState()).thenReturn(PASSIVE);
+      return null;
+    }).when(dynamicConfigServiceMock("localhost", 9412)).restart(any());
 
     ReplicaFailoverAction command = command();
     command.setNodes(singletonList(HostPort.create("localhost", 9410)));
@@ -122,6 +130,8 @@ public class ReplicaFailoverActionTest extends BaseTest {
     // only the replica is triggered. The stripe that is already active is left untouched.
     verify(diagnosticServiceMock("localhost", 9410)).replicaFailoverToActive();
     verify(diagnosticServiceMock("localhost", 9411), never()).replicaFailoverToActive();
+    // diagnostic server is restarted, so just check whether it passes with PASSIVE
+    when(diagnosticServiceMock("localhost", 9412).getLogicalServerState()).thenReturn(PASSIVE);
   }
 
   @Test

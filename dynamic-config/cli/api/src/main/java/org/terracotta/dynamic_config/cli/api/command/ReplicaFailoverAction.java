@@ -29,6 +29,7 @@ import org.terracotta.dynamic_config.api.model.Node.Endpoint;
 import org.terracotta.inet.HostPort;
 
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,9 @@ import java.util.Set;
 import static java.util.Collections.emptyList;
 import static java.util.stream.Collectors.joining;
 import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
+import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
+import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE_SUSPENDED;
+import static org.terracotta.diagnostic.model.LogicalServerState.SYNCHRONIZING;
 import static org.terracotta.diagnostic.model.LogicalServerState.UNREACHABLE;
 
 public class ReplicaFailoverAction extends RemoteAction {
@@ -73,13 +77,22 @@ public class ReplicaFailoverAction extends RemoteAction {
     waitForFailover(nodesToPromote);
 
     unsetAction.setNodes(nodes);
-    unsetAction.setRestartWaitTime(restartWaitTime);
-    unsetAction.setRestartDelay(restartDelay);
     List<ConfigurationInput> inputs = allNodes.keySet().stream()
       .map(endpoint -> new ConfigurationInput(endpoint.getNodeName() + ":" + SettingName.REPLICA))
       .toList();
     unsetAction.setConfigurationInputs(inputs);
     unsetAction.run();
+    // restart only diagnostic servers
+    restartDiagnosticNodes(filter(allNodes, (endpoint, state) -> state == DIAGNOSTIC).keySet());
+  }
+
+  private void restartDiagnosticNodes(Set<Endpoint> diagnosticNodes) {
+    if (diagnosticNodes.isEmpty()) {
+      return;
+    }
+    output.info("Restarting DIAGNOSTIC nodes: {}", toString(diagnosticNodes));
+    restartNodes(diagnosticNodes, EnumSet.of(PASSIVE, PASSIVE_SUSPENDED, SYNCHRONIZING));
+    output.info("All DIAGNOSTIC nodes came back up");
   }
 
   private void triggerFailover(Set<Endpoint> nodesToPromote) {
