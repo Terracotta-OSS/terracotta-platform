@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static java.util.function.Predicate.isEqual;
 import static java.util.stream.Collectors.joining;
 
 @BuiltinService
@@ -56,7 +57,7 @@ public class SecurityLoggerServiceProvider implements ServiceProvider {
         @Override
         public boolean validate(Op op, Properties properties) {
           if (op == Op.SECURITY_OP) {
-            Object message = properties.remove("id");
+            Object message = properties.get("id");
             if (message != null) {
               SecurityLogger securityLogger = this.cachedLogger.get();
               // The following code within the if block is just to trigger a new search for the logger until it is found.
@@ -68,7 +69,10 @@ public class SecurityLoggerServiceProvider implements ServiceProvider {
               }
               // securityLogger will be null until SecurityLoggerExtension is loaded and has registered a security logger implementation
               if (securityLogger != null) {
-                String context = properties.stringPropertyNames().stream().sorted().map(key -> key + "=" + properties.getProperty(key)).collect(joining(", "));
+                String context = properties.stringPropertyNames().stream()
+                  .sorted()
+                  .filter(isEqual("id").negate())
+                  .map(key -> key + "=" + properties.getProperty(key)).collect(joining(", "));
                 if (context.isEmpty()) {
                   securityLogger.log(message.toString());
                 } else {
