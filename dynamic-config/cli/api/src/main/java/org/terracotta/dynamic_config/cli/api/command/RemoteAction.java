@@ -223,8 +223,8 @@ public abstract class RemoteAction implements Runnable {
     }
   }
 
-  protected final boolean isReplicaCluster(Map<Endpoint, LogicalServerState> onlineNodes) {
-    return !onlineNodes.isEmpty() && onlineNodes.values().stream().allMatch(s -> s == REPLICA || s == REPLICA_SUSPENDED);
+  protected final boolean isReplicaCluster(Cluster cluster) {
+    return cluster.getNodes().stream().anyMatch(DisasterRecoveryMode::isReplica);
   }
 
   protected final boolean mustBeRestarted(Endpoint endpoint) {
@@ -274,7 +274,11 @@ public abstract class RemoteAction implements Runnable {
    * Nodes are expected to be online.
    */
   protected final void runConfigurationChange(Cluster destinationCluster, Map<Endpoint, LogicalServerState> onlineNodes, DynamicConfigNomadChange change) {
-    if (isReplicaCluster(onlineNodes)) {
+    runConfigurationChange(destinationCluster, destinationCluster, onlineNodes, change);
+  }
+
+  protected final void runConfigurationChange(Cluster originalCluster, Cluster destinationCluster, Map<Endpoint, LogicalServerState> onlineNodes, DynamicConfigNomadChange change) {
+    if (isReplicaCluster(originalCluster)) {
       runConfigurationChangeViaDiagnostic(onlineNodes, change);
     } else {
       LOGGER.trace("runConfigurationChange({}, {})", onlineNodes, change);
@@ -796,9 +800,12 @@ public abstract class RemoteAction implements Runnable {
   }
 
   protected final void ensureClusterIsReadyForChange(Cluster cluster, Map<Endpoint, LogicalServerState> onlineNodes, boolean requireAllNodesAlive) {
-    if (isReplicaCluster(onlineNodes)) {
-      // check if each stripe has either one server either in replica_suspended or passive-replica
+    if (isReplicaCluster(cluster)) {
+      // check if each stripe has one server in replica_suspended, passive-replica, or active after a replica failover
       ensureReplicasAreAllOnline(cluster, onlineNodes);
+      if (requireAllNodesAlive) {
+        ensureAllNodesAreOnline(cluster, onlineNodes);
+      }
     } else {
       // validate that all the online nodes are either actives or passives
       ensureNodesAreEitherActiveOrPassive(onlineNodes);
@@ -866,12 +873,24 @@ public abstract class RemoteAction implements Runnable {
     if (onlineNodes.isEmpty()) {
       throw new IllegalStateException("Expected 1 replica per stripe, but found no online node.");
     }
-    // replicas == list of current replica nodes in the runtime topology
-    List<String> replicas = onlineNodes.entrySet().stream().filter(e -> e.getValue().isReplica() || e.getValue().isReplicaSuspended()).map(Map.Entry::getKey).map(Endpoint::getNodeName).collect(toList());
+    // replicas == nodes in replica states, or already promoted to ACTIVE by a replica failover
+    List<String> replicas = onlineNodes.entrySet().stream().filter(e -> e.getValue().isActive() || e.getValue().isReplica() || e.getValue().isReplicaSuspended()).map(Map.Entry::getKey).map(Endpoint::getNodeName).collect(toList());
     // Check for stripe count. Whether there is a pending dynamic config change or not, the stripe count is not changing.
     // The stripe count only changes in case of a runtime topology change, which is another case.
     if (cluster.getStripeCount() != replicas.size()) {
       throw new IllegalStateException("Expected 1 replica per stripe, but only these nodes are in replica state: " + toString(replicas));
+    }
+  }
+
+  private void ensureAllNodesAreOnline(Cluster cluster, Map<Endpoint, LogicalServerState> onlineNodes) {
+    Collection<String> online = onlineNodes.keySet().stream().map(Endpoint::getNodeName).collect(Collectors.toCollection(TreeSet::new));
+    Collection<String> offline = cluster.getNodes()
+      .stream()
+      .map(Node::getName)
+      .filter(name -> !online.contains(name))
+      .collect(Collectors.toCollection(TreeSet::new));
+    if (!offline.isEmpty()) {
+      throw new IllegalStateException("Expected all nodes to be online to apply the change, but these nodes are not reachable: " + toString(offline));
     }
   }
 

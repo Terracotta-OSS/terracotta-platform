@@ -163,7 +163,7 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
       MultiSettingNomadChange changes = getNomadChanges(updatedCluster);
       ensureClusterIsReadyForChange(originalCluster, onlineNodes, requiresAllNodesAlive());
       output.info("Applying new configuration change(s) to activated nodes: {}", toString(onlineNodes.keySet()));
-      runConfigurationChange(updatedCluster, onlineNodes, changes);
+      runConfigurationChange(originalCluster, updatedCluster, onlineNodes, changes);
 
       // display unreachable nodes
       final Set<String> unreachableRelayNodes = originalCluster.getNodes()
@@ -189,7 +189,7 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
       if (changes.getChanges().stream().map(SettingNomadChange::getSetting).anyMatch(setting -> setting.requires(CLUSTER_RESTART))) {
         output.out("Restart required for cluster");
         if (autoRestart) {
-          if (isReplicaCluster(onlineNodes)) {
+          if (isReplicaCluster(originalCluster)) {
             restartNodes(onlineNodes.keySet());
           } else {
             rollingRestart(updatedCluster, onlineNodes.keySet().stream().collect(toMap(Endpoint::getNodeName, identity())));
@@ -239,7 +239,7 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
               .collect(toList());
           output.out("Restart required for nodes: {} ", toString(addresses));
           if (autoRestart) {
-            if (isReplicaCluster(onlineNodes)) {
+            if (isReplicaCluster(originalCluster)) {
               restartNodes(onlineNodes.keySet().stream()
                 .filter(endpoint -> nodesRequiringRestart.contains(endpoint.getNodeName()))
                 .collect(toList()));
