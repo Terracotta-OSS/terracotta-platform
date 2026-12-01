@@ -210,6 +210,10 @@ public class SettingNomadChangeTest {
 
     // set replica on node1, node1 must restart to start as replica
     assertFalse(set(node(N_UIDS[1]), REPLICA, "true").canUpdateRuntimeTopology(new NodeContext(cluster1, N_UIDS[1])));
+    // set replica on node1, node2 (same stripe) must restart to start in diagnostic mode
+    assertFalse(set(node(N_UIDS[1]), REPLICA, "true").canUpdateRuntimeTopology(new NodeContext(cluster1, N_UIDS[2])));
+    // not possible in a cluster but possible for unit testing, set replica on node1: node3 (other stripe) is not impacted
+    assertTrue(set(node(N_UIDS[1]), REPLICA, "true").canUpdateRuntimeTopology(new NodeContext(cluster1, N_UIDS[3])));
 
     // same cluster where node1 is a replica
     Cluster cluster2 = cluster1.clone();
@@ -218,8 +222,16 @@ public class SettingNomadChangeTest {
     // unset replica on node1 (failover), applied at runtime on node1
     assertTrue(unset(node(N_UIDS[1]), REPLICA).canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[1])));
     assertTrue(set(node(N_UIDS[1]), REPLICA, "false").canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[1])));
+    // unset replica on node1, node2 (same stripe) must restart to leave diagnostic mode and join node1 as passive
+    assertFalse(unset(node(N_UIDS[1]), REPLICA).canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[2])));
+    assertFalse(set(node(N_UIDS[1]), REPLICA, "false").canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[2])));
+    // unset replica on node1, node3 (other stripe) is not impacted
+    assertTrue(unset(node(N_UIDS[1]), REPLICA).canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[3])));
 
     // changes that do not change the replica flag do not require any restart (previous and old values are same)
     assertTrue(set(node(N_UIDS[1]), REPLICA, "true").canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[1])));
+    assertTrue(set(node(N_UIDS[1]), REPLICA, "true").canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[2])));
+    assertTrue(unset(node(N_UIDS[2]), REPLICA).canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[1])));
+    assertTrue(unset(node(N_UIDS[2]), REPLICA).canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[2])));
   }
 }
