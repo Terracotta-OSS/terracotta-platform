@@ -1,6 +1,6 @@
 /*
  * Copyright Terracotta, Inc.
- * Copyright IBM Corp. 2024, 2025
+ * Copyright IBM Corp. 2024, 2026
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,6 +36,7 @@ import static org.terracotta.dynamic_config.api.model.Setting.CLUSTER_NAME;
 import static org.terracotta.dynamic_config.api.model.Setting.NODE_BACKUP_DIR;
 import static org.terracotta.dynamic_config.api.model.Setting.NODE_LOG_DIR;
 import static org.terracotta.dynamic_config.api.model.Setting.OFFHEAP_RESOURCES;
+import static org.terracotta.dynamic_config.api.model.Setting.REPLICA;
 import static org.terracotta.dynamic_config.api.model.Testing.N_UIDS;
 import static org.terracotta.dynamic_config.api.model.Testing.S_UIDS;
 import static org.terracotta.dynamic_config.api.model.Testing.newTestCluster;
@@ -195,5 +196,30 @@ public class SettingNomadChangeTest {
     // set command executed (after commit only) on cluster2 / node2 to update log dir of cluster2 / node1
     // => we should update the runtime topology after commit (but change won't be applied since not on the right node)
     assertTrue(set(node(N_UIDS[1]), NODE_LOG_DIR, "newDir").canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[2])));
+  }
+
+  @Test
+  public void test_set_unset_replica() {
+    // stripe-1: [node1 (to become replica), node2], stripe-2: [node3]
+    Cluster cluster1 = newTestCluster("cluster1",
+      newTestStripe("stripe-1", S_UIDS[1])
+        .addNode(newTestNode("node1", "localhost", 9410, N_UIDS[1]))
+        .addNode(newTestNode("node2", "localhost", 9411, N_UIDS[2])),
+      newTestStripe("stripe-2", S_UIDS[2])
+        .addNode(newTestNode("node3", "localhost", 9412, N_UIDS[3])));
+
+    // set replica on node1, node1 must restart to start as replica
+    assertFalse(set(node(N_UIDS[1]), REPLICA, "true").canUpdateRuntimeTopology(new NodeContext(cluster1, N_UIDS[1])));
+
+    // same cluster where node1 is a replica
+    Cluster cluster2 = cluster1.clone();
+    cluster2.getNode(N_UIDS[1]).get().setReplica(true);
+
+    // unset replica on node1 (failover), applied at runtime on node1
+    assertTrue(unset(node(N_UIDS[1]), REPLICA).canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[1])));
+    assertTrue(set(node(N_UIDS[1]), REPLICA, "false").canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[1])));
+
+    // changes that do not change the replica flag do not require any restart (previous and old values are same)
+    assertTrue(set(node(N_UIDS[1]), REPLICA, "true").canUpdateRuntimeTopology(new NodeContext(cluster2, N_UIDS[1])));
   }
 }
