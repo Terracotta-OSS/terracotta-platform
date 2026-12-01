@@ -28,11 +28,11 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import org.terracotta.diagnostic.model.LogicalServerState;
 import org.terracotta.event.EventService;
+import org.terracotta.monitoring.EntityInvokeMetrics;
 import org.terracotta.monitoring.IStripeMonitoring;
 import org.terracotta.monitoring.PlatformConnectedClient;
 import org.terracotta.monitoring.PlatformMonitoringConstants;
 import org.terracotta.monitoring.PlatformServer;
-import org.terracotta.monitoring.PlatformSystem;
 import org.terracotta.monitoring.ServerState;
 import org.terracotta.platform.metrics.metric.Counter;
 import org.terracotta.platform.metrics.metric.Metric;
@@ -54,7 +54,7 @@ public class MonitoringMetricCollector implements VoltronMetricCollector, IStrip
   private final BiConsumer<PlatformServer, String>  stateCheck;
   private final Map<String, LogicalServerState> peers = new ConcurrentHashMap<>();
 
-  private InvokeStateHelper invokeState;
+  private Optional<EntityInvokeMetrics> invokeState = Optional.empty();
 
   public MonitoringMetricCollector(Server env, BiConsumer<PlatformServer,String> trigger) {
     this.env = env;
@@ -98,8 +98,8 @@ public class MonitoringMetricCollector implements VoltronMetricCollector, IStrip
 
   @Override
   public Optional<Metric> getCounter(EventService.Event event, String type) {
-    // this is only used for onvoke counts so query the state
-    return Optional.ofNullable(()->invokeState.getTypeCount(type));
+    // this is only used for invoke counts so query the state
+    return Optional.ofNullable(()->invokeState.map(m->m.getInvokeCountForType(type).orElse(0L)).orElse(0L));
   }
 
   @Override
@@ -223,7 +223,7 @@ public class MonitoringMetricCollector implements VoltronMetricCollector, IStrip
   }
 
   public void snapshot() {
-    invokeState = new InvokeStateHelper(env.queryClusterState(PlatformSystem.ENTITY_MANAGER));
+    invokeState = Optional.of(env.queryClusterState(EntityInvokeMetrics.class));
   }
 
   @Override
