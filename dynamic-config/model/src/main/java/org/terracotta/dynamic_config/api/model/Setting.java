@@ -451,6 +451,24 @@ public enum Setting {
       LoggerFactory.getLogger(Setting.class).trace("vetoRuntimeChange({}, {}): {}", configuration, currentNode.getNode(), vetoed);
       return vetoed;
     }
+
+    /**
+     * When a stripe has a replica node, the other nodes of the stripe start in diagnostic mode, and this is
+     * only decided at startup. So the other nodes of the stripe must be restarted whenever the replica flag
+     * of the targeted node changes: to go to diagnostic mode (set), or to leave it and join the new active (unset).
+     */
+    @Override
+    public boolean vetoRuntimeChangeOnStripePeer(NodeContext peerNode, Node targetedNode, Configuration configuration) {
+      final boolean vetoed;
+      if (this == configuration.getSetting()) {
+        boolean requested = configuration.getValue().map(Boolean::parseBoolean).orElse(false);
+        vetoed = requested != targetedNode.getReplica().orDefault();
+      } else {
+        vetoed = super.vetoRuntimeChangeOnStripePeer(peerNode, targetedNode, configuration);
+      }
+      LoggerFactory.getLogger(Setting.class).trace("vetoRuntimeChangeOnStripePeer({}, {}, {}): {}", configuration, peerNode.getNode(), targetedNode, vetoed);
+      return vetoed;
+    }
   },
   RELAY_HOSTNAME(SettingName.RELAY_HOSTNAME,
     of(V1, V2),
@@ -1239,6 +1257,21 @@ public enum Setting {
   }
 
   public boolean vetoRuntimeChange(NodeContext currentNode, Configuration configuration) {
+    return false;
+  }
+
+  /**
+   * Same as {@link #vetoRuntimeChange(NodeContext, Configuration)}, but called for a node-level setting on the nodes
+   * that are not targeted by the change, but which are in the same stripe as the targeted node.
+   * If it returns true, the change won't be applied to the runtime topology of this peer node, which will need to restart.
+   * <p>
+   * This is required when a node-level setting changes how the other nodes of the stripe start.
+   * The caller ensures that the peerNode is not targeted and is in the same stripe as targetedNode
+   *
+   * @param peerNode     the context of the current node, which is not targeted by the change
+   * @param targetedNode the node targeted by the change, as seen in the runtime topology of the peer node
+   */
+  public boolean vetoRuntimeChangeOnStripePeer(NodeContext peerNode, Node targetedNode, Configuration configuration) {
     return false;
   }
 
