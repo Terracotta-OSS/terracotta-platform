@@ -213,6 +213,13 @@ public class ClusterValidator {
       return;
     }
 
+    // a cluster is either a relay or a replica
+    List<String> relayNodes = enabledNodeNames(nodes, DisasterRecoveryMode.RELAY);
+    if (!relayNodes.isEmpty()) {
+      throw new MalformedClusterException("A cluster cannot have both relay and replica nodes. " +
+        "Relay nodes: " + relayNodes + ". Replica nodes: " + replicaNodes);
+    }
+
     // each stripe must have exactly 1 replica node, other nodes of the stripe are allowed (they start in diagnostic until replica is failed over)
     List<String> stripesWithReplica = new ArrayList<>();
     List<String> stripesMissingReplica = new ArrayList<>();
