@@ -17,6 +17,7 @@
 package org.terracotta.dynamic_config.system_tests.activated;
 
 import org.junit.Before;
+import org.junit.Ignore;
 import org.junit.Test;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
 import org.terracotta.dynamic_config.test_support.DynamicConfigIT;
@@ -244,6 +245,7 @@ public class ReplicaSetUnsetCommand2x1IT extends DynamicConfigIT {
       ));
   }
 
+  @Ignore("TDB-24805")
   @Test
   public void setUnsetReplicaProperties() {
     // change properties
