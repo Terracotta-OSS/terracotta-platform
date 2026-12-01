@@ -433,7 +433,25 @@ public enum Setting {
     ),
     of(PRESENCE),
     asList("true", "false")
-  ),
+  ) {
+    /**
+     * Enabling replica on the targeted node is only applied at startup, so the targeted node must be restarted.
+     * Disabling replica is applied at runtime, the replica node is failed over to active by the replica-failover command,
+     * which then unsets the replica flag and doesn't require a restart
+     */
+    @Override
+    public boolean vetoRuntimeChange(NodeContext currentNode, Configuration configuration) {
+      final boolean vetoed;
+      if (this == configuration.getSetting()) {
+        boolean requested = configuration.getValue().map(Boolean::parseBoolean).orElse(false);
+        vetoed = requested && !currentNode.getNode().getReplica().orDefault();
+      } else {
+        vetoed = super.vetoRuntimeChange(currentNode, configuration);
+      }
+      LoggerFactory.getLogger(Setting.class).trace("vetoRuntimeChange({}, {}): {}", configuration, currentNode.getNode(), vetoed);
+      return vetoed;
+    }
+  },
   RELAY_HOSTNAME(SettingName.RELAY_HOSTNAME,
     of(V1, V2),
     false,

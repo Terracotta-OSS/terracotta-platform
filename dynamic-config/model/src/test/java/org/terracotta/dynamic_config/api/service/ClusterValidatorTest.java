@@ -612,6 +612,36 @@ public class ClusterValidatorTest {
   }
 
   @Test
+  public void testBadDR_relayAndReplicaInSameCluster() {
+    Node replica = newTestNode("node1", "localhost1", Testing.N_UIDS[1])
+      .setReplica(true)
+      .setRelayHostname("relay-host")
+      .setRelayPort(9410)
+      .setRelayGroupPort(9430);
+    Node relay = newTestNode("node2", "localhost2", Testing.N_UIDS[2])
+      .setRelay(true)
+      .setReplicaHostname("replica-host")
+      .setReplicaPort(9410);
+
+    // relay and replica in the same stripe
+    assertClusterValidationFailsContainsMessage(
+      "A cluster cannot have both relay and replica nodes. Relay nodes: [node2]. Replica nodes: [node1]",
+      newTestCluster("cluster1", newTestStripe("stripe1").addNodes(replica, relay)));
+
+    // relay and replica in different stripes
+    Node replica2 = newTestNode("node3", "localhost3", Testing.N_UIDS[3])
+      .setReplica(true)
+      .setRelayHostname("relay-host2")
+      .setRelayPort(9411)
+      .setRelayGroupPort(9431);
+    assertClusterValidationFailsContainsMessage(
+      "A cluster cannot have both relay and replica nodes. Relay nodes: [node2]. Replica nodes: [node1, node3]",
+      newTestCluster("cluster1",
+        newTestStripe("stripe1").addNodes(replica),
+        newTestStripe("stripe2", Testing.S_UIDS[2]).addNodes(replica2, relay)));
+  }
+
+  @Test
   public void testBadDR_replicaClusterMissingReplicaNodeInSomeStripes() {
     // Stripe1 has a replica node but stripe2 has only a normal node — violates all-or-nothing per stripe
     Node node1 = newTestNode("node1", "localhost1")
