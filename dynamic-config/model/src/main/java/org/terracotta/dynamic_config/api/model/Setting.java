@@ -168,8 +168,8 @@ import static org.terracotta.dynamic_config.api.model.Version.V2;
  *
  *  replica
  *      Permission: when: [activated, configuring] allow: [get] at levels: [cluster, stripe, node]
- *      Permission: when: [configuring] allow: [set, import] at levels: [node]
- *      Permission: when: [activated, configuring] allow: [unset] at levels: [node]
+ *      Permission: when: [configuring] allow: [import] at levels: [node]
+ *      Permission: when: [activated, configuring] allow: [set, unset] at levels: [node]
  *
  *  relay-hostname, relay-port, relay-group-port
  *      Permission: when: [activated, configuring] allow: [get] at levels: [cluster, stripe, node]
@@ -428,8 +428,9 @@ public enum Setting {
     intoNode((node, value) -> node.setReplica(value == null ? null : Boolean.valueOf(value))),
     asList(
       when(CONFIGURING, ACTIVATED).allow(GET).atAnyLevels(),
-      when(CONFIGURING).allow(SET, IMPORT).atLevel(NODE),
-      when(CONFIGURING, ACTIVATED).allow(UNSET).atLevel(NODE)  // Activated clusters can only unset, not set to become replica
+      when(CONFIGURING).allow(IMPORT).atLevel(NODE),
+      // Activated clusters can be converted into a replica cluster using set and unset to fail over
+      when(CONFIGURING, ACTIVATED).allow(SET, UNSET).atLevel(NODE)
     ),
     of(PRESENCE),
     asList("true", "false")
