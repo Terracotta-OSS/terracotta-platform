@@ -39,7 +39,6 @@ import org.terracotta.inet.HostPort;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.EnumSet;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -53,8 +52,11 @@ import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toMap;
 import static org.terracotta.diagnostic.model.LogicalServerState.ACTIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.ACTIVE_RECONNECTING;
+import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.RELAY;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
 import static org.terracotta.dynamic_config.api.model.ClusterState.ACTIVATED;
 import static org.terracotta.dynamic_config.api.model.ClusterState.CONFIGURING;
 import static org.terracotta.dynamic_config.api.model.Requirement.CLUSTER_ONLINE;
@@ -189,7 +191,13 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
           EnumSet.of(ACTIVE, ACTIVE_RECONNECTING, PASSIVE, RELAY));
       }
       // do we need to restart to apply the changes ?
-      if (changes.getChanges().stream().map(SettingNomadChange::getSetting).anyMatch(setting -> setting.requires(CLUSTER_RESTART))) {
+      if (isConvertedToReplica(originalCluster, updatedCluster)) {
+        // the cluster becomes a DR replica site, all the nodes are restarted automatically, at once (not a rolling restart)
+        // because the replica nodes starts as replicas and the other nodes of their stripe starts in diagnostic mode.
+        // Like activation, this restart is done regardless of -auto-restart: the nodes cannot run with the new configuration
+        // until they restart. without -force, all the nodes are online at this point.
+        restartNodesForReplicaConversion(onlineNodes.keySet());
+      } else if (changes.getChanges().stream().map(SettingNomadChange::getSetting).anyMatch(setting -> setting.requires(CLUSTER_RESTART))) {
         output.out("Restart required for cluster");
         if (autoRestart) {
           if (isReplicaCluster(originalCluster)) {
@@ -333,5 +341,22 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
       throw new IllegalStateException("Cannot set replica on nodes: " + toString(replicaNodes) + " while relay is enabled on nodes: " + toString(relayNodes) + ". " +
         "Please disable relay on all nodes first, then set replica in a separate command.");
     }
+  }
+
+  private void restartNodesForReplicaConversion(Collection<Endpoint> endpoints) {
+    output.info("Performing automatic restart of nodes: {}. " +
+      "This change converts the cluster to a disaster recovery replica. " +
+      "If any node fails to restart, it will continue running with its previous configuration until restarted. " +
+      "Please verify the node status or restart manually.", toString(endpoints));
+    restartNodes(endpoints, EnumSet.of(REPLICA_SUSPENDED, REPLICA, DIAGNOSTIC));
+  }
+
+  /**
+   * @return true if at least one node is a replica in the updated cluster but was not one in the original cluster
+   */
+  private boolean isConvertedToReplica(Cluster originalCluster, Cluster updatedCluster) {
+    return updatedCluster.getNodes().stream()
+      .filter(DisasterRecoveryMode::isReplica)
+      .anyMatch(node -> originalCluster.getNode(node.getUID()).map(n -> !DisasterRecoveryMode.isReplica(n)).orElse(true));
   }
 }
