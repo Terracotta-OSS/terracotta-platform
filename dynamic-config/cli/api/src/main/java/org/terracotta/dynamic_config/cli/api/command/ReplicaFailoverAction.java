@@ -20,6 +20,7 @@ import org.terracotta.common.struct.Measure;
 import org.terracotta.common.struct.TimeUnit;
 import org.terracotta.diagnostic.client.DiagnosticService;
 import org.terracotta.dynamic_config.api.model.Cluster;
+import org.terracotta.dynamic_config.api.model.DisasterRecoveryMode;
 import org.terracotta.dynamic_config.api.model.Node;
 import org.terracotta.dynamic_config.api.model.SettingName;
 import org.terracotta.dynamic_config.api.model.Stripe;
@@ -77,8 +78,8 @@ public class ReplicaFailoverAction extends RemoteAction {
     waitForFailover(nodesToPromote);
 
     unsetAction.setNodes(nodes);
-    List<ConfigurationInput> inputs = allNodes.keySet().stream()
-      .map(endpoint -> new ConfigurationInput(endpoint.getNodeName() + ":" + SettingName.REPLICA))
+    List<ConfigurationInput> inputs = originalCluster.getNodes().stream().filter(DisasterRecoveryMode.REPLICA::isEnabled)
+      .map(node -> new ConfigurationInput(node.getName() + ":" + SettingName.REPLICA))
       .toList();
     unsetAction.setConfigurationInputs(inputs);
     unsetAction.run();
