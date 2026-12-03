@@ -85,7 +85,6 @@ public class TopologiesTest {
   }
 
   @Test
-  @Ignore("enable after allowing set for replicated cluster")
   public void test_set_replica_restarts_all_the_nodes() {
     List<SettingNomadChange> changes = List.of(
       set(node(N_UIDS[1]), REPLICA, "true"),
