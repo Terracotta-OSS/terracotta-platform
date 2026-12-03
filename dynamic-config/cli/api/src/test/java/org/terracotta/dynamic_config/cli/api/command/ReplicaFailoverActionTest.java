@@ -21,26 +21,33 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.terracotta.common.struct.MemoryUnit;
+import org.terracotta.common.struct.Measure;
+import org.terracotta.common.struct.TimeUnit;
 import org.terracotta.dynamic_config.api.model.Cluster;
 import org.terracotta.dynamic_config.api.model.Node;
 import org.terracotta.dynamic_config.api.model.NodeContext;
 import org.terracotta.dynamic_config.api.model.Testing;
 import org.terracotta.dynamic_config.cli.api.BaseTest;
-import org.terracotta.dynamic_config.cli.api.output.OutputService;
 import org.terracotta.inet.HostPort;
 
 import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
-import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.terracotta.diagnostic.model.LogicalServerState.ACTIVE;
+import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
+import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
+import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
-import static org.terracotta.diagnostic.model.LogicalServerState.SYNCHRONIZING;
 import static org.terracotta.diagnostic.model.LogicalServerState.UNREACHABLE;
 import static org.terracotta.dynamic_config.api.model.Testing.newTestCluster;
 import static org.terracotta.dynamic_config.api.model.Testing.newTestStripe;
@@ -64,6 +71,8 @@ public class ReplicaFailoverActionTest extends BaseTest {
     when(topologyServiceMock("localhost", 9410).getUpcomingNodeContext()).thenReturn(new NodeContext(cluster, node1_1.getUID()));
     when(topologyServiceMock("localhost", 9411).getUpcomingNodeContext()).thenReturn(new NodeContext(cluster, node2_1.getUID()));
     when(topologyServiceMock("localhost", 9411).getRuntimeNodeContext()).thenReturn(new NodeContext(cluster, node2_1.getUID()));
+    when(diagnosticServiceMock("localhost", 9410).replicaFailoverToActive()).thenReturn(true);
+    when(diagnosticServiceMock("localhost", 9411).replicaFailoverToActive()).thenReturn(true);
   }
 
   @Test
@@ -79,30 +88,92 @@ public class ReplicaFailoverActionTest extends BaseTest {
   }
 
   @Test
-  public void test_replica_failover_fails_if_any_node_is_not_replica() {
-    when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(REPLICA);
-    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(SYNCHRONIZING);
+  public void test_replica_failover_fails_if_stripe_has_no_primary_nodes() {
+    Node node1_2 = Testing.newTestNode("node1_2", "localhost", 9412, Testing.N_UIDS[3]);
+    Cluster twoNodesStripe = newTestCluster("my-cluster",
+      newTestStripe("stripe1", Testing.S_UIDS[1]).addNodes(node1_1, node1_2),
+      newTestStripe("stripe2", Testing.S_UIDS[2]).addNodes(node2_1));
+    when(topologyServiceMock("localhost", 9410).getRuntimeNodeContext()).thenReturn(new NodeContext(twoNodesStripe, node1_1.getUID()));
+    when(topologyServiceMock("localhost", 9410).getUpcomingNodeContext()).thenReturn(new NodeContext(twoNodesStripe, node1_1.getUID()));
+    when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(DIAGNOSTIC);
+    when(diagnosticServiceMock("localhost", 9412).getLogicalServerState()).thenReturn(DIAGNOSTIC);
+    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(REPLICA);
 
     ReplicaFailoverAction command = command();
     command.setNodes(singletonList(HostPort.create("localhost", 9410)));
     assertThat(
       command::run,
-      is(throwing(instanceOf(IllegalStateException.class)).andMessage(containsString("Cannot trigger replica-failover as one or more nodes are not in the expected PASSIVE-REPLICA or PASSIVE-REPLICA-START state"))));
+      is(throwing(instanceOf(IllegalStateException.class)).andMessage(containsString("the nodes are not in the expected states: stripe1{node1_1=DIAGNOSTIC, node1_2=DIAGNOSTIC}"))));
+    verify(diagnosticServiceMock("localhost", 9411), never()).replicaFailoverToActive();
   }
 
   @Test
-  public void test_replica_failover_warn_if_node_is_replica_suspended() {
-    outputService = mock(OutputService.class);
-
-    when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(REPLICA_SUSPENDED);
-    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(REPLICA);
+  public void test_replica_failover_accepts_replica_or_active_with_diagnostic_nodes() {
+    Node node1_2 = Testing.newTestNode("node1_2", "localhost", 9412, Testing.N_UIDS[3]);
+    Cluster twoNodesStripe = newTestCluster("my-cluster",
+      newTestStripe("stripe1", Testing.S_UIDS[1]).addNodes(node1_1, node1_2),
+      newTestStripe("stripe2", Testing.S_UIDS[2]).addNodes(node2_1));
+    when(topologyServiceMock("localhost", 9410).getRuntimeNodeContext()).thenReturn(new NodeContext(twoNodesStripe, node1_1.getUID()));
+    when(topologyServiceMock("localhost", 9410).getUpcomingNodeContext()).thenReturn(new NodeContext(twoNodesStripe, node1_1.getUID()));
+    when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(REPLICA, ACTIVE);
+    when(diagnosticServiceMock("localhost", 9412).getLogicalServerState()).thenReturn(DIAGNOSTIC);
+    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(ACTIVE);
+    doAnswer(invocation -> {
+      when(diagnosticServiceMock("localhost", 9412).getLogicalServerState()).thenReturn(PASSIVE);
+      return null;
+    }).when(dynamicConfigServiceMock("localhost", 9412)).restart(any());
 
     ReplicaFailoverAction command = command();
     command.setNodes(singletonList(HostPort.create("localhost", 9410)));
     command.run();
-    verify(outputService).warn("The following nodes are in PASSIVE-REPLICA-START state (not fully synced): {}. The replica flag will be unset on these nodes," +
-      " please restart them, and if they fail to transition to ACTIVE, please seek support.", "node1_1@localhost:9410"
-    );
+
+    // only the replica is triggered. The stripe that is already active is left untouched.
+    verify(diagnosticServiceMock("localhost", 9410)).replicaFailoverToActive();
+    verify(diagnosticServiceMock("localhost", 9411), never()).replicaFailoverToActive();
+    // diagnostic server is restarted, so just check whether it passes with PASSIVE
+    when(diagnosticServiceMock("localhost", 9412).getLogicalServerState()).thenReturn(PASSIVE);
+  }
+
+  @Test
+  public void test_replica_failover_does_not_trigger_anything_if_all_stripes_are_active() {
+    when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(ACTIVE);
+    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(ACTIVE);
+
+    ReplicaFailoverAction command = command();
+    command.setNodes(singletonList(HostPort.create("localhost", 9410)));
+    command.run();
+
+    verify(diagnosticServiceMock("localhost", 9410), never()).replicaFailoverToActive();
+    verify(diagnosticServiceMock("localhost", 9411), never()).replicaFailoverToActive();
+  }
+
+  @Test
+  public void test_replica_failover_calls_replicaFailoverToActive_on_all_replica_or_replica_start_nodes() {
+    when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(REPLICA, ACTIVE);
+    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(REPLICA_SUSPENDED, ACTIVE);
+
+    ReplicaFailoverAction command = command();
+    command.setNodes(singletonList(HostPort.create("localhost", 9410)));
+    command.run();
+
+    verify(diagnosticServiceMock("localhost", 9410)).replicaFailoverToActive();
+    verify(diagnosticServiceMock("localhost", 9411)).replicaFailoverToActive();
+  }
+
+  @Test
+  public void test_replica_failover_fails_if_a_node_does_not_become_active() {
+    when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(REPLICA, ACTIVE);
+    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(REPLICA);
+
+    ReplicaFailoverAction command = command();
+    command.setFailoverWaitTime(Measure.of(1, TimeUnit.SECONDS));
+    command.setNodes(singletonList(HostPort.create("localhost", 9410)));
+    assertThat(
+      command::run,
+      is(throwing(instanceOf(IllegalStateException.class))
+        .andMessage(allOf(
+          containsString("Replica failover is not complete: the following nodes did not become ACTIVE within 1 seconds: node2_1=REPLICA."),
+          containsString("Please run the command again. If they still do not become ACTIVE, please seek support.")))));
   }
 
   private ReplicaFailoverAction command() {

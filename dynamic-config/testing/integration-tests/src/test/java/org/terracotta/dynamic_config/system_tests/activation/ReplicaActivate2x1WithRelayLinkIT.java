@@ -132,9 +132,6 @@ public class ReplicaActivate2x1WithRelayLinkIT extends DynamicConfigIT {
     waitUntil(() -> configTool("log", "-s", "localhost:" + getNodePort(2, 1)), allOf(is(successful()), containsOutput("unset replica")));
 
     // replicas should transition to active state
-    waitUntilServerLogs(getNode(1, 1), "Successfully transitioned Replica to Active state");
-    waitUntilServerLogs(getNode(2, 1), "Successfully transitioned Replica to Active state");
-
     waitForActive(1, 1);
     waitForActive(2, 1);
   }

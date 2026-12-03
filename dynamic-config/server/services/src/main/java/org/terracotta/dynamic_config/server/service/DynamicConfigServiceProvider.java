@@ -38,7 +38,6 @@ import org.terracotta.dynamic_config.api.server.SelectingConfigChangeHandler;
 import org.terracotta.dynamic_config.server.service.handler.ClientReconnectWindowConfigChangeHandler;
 import org.terracotta.dynamic_config.server.service.handler.LoggerOverrideConfigChangeHandler;
 import org.terracotta.dynamic_config.server.service.handler.NodeLogDirChangeHandler;
-import org.terracotta.dynamic_config.server.service.handler.ReplicaChangeHandler;
 import org.terracotta.entity.PlatformConfiguration;
 import org.terracotta.entity.ServiceConfiguration;
 import org.terracotta.entity.ServiceProvider;
@@ -108,8 +107,7 @@ public class DynamicConfigServiceProvider implements ServiceProvider {
     addToManager(configChangeHandlerManager, accept(), REPLICA_PORT);
 
     // replica properties
-    ReplicaChangeHandler replicaChangeHandler = new ReplicaChangeHandler(server);
-    addToManager(configChangeHandlerManager, replicaChangeHandler, REPLICA);
+    addToManager(configChangeHandlerManager, accept(), REPLICA);
     addToManager(configChangeHandlerManager, accept(), RELAY_HOSTNAME);
     addToManager(configChangeHandlerManager, accept(), RELAY_PORT);
     addToManager(configChangeHandlerManager, accept(), RELAY_GROUP_PORT);

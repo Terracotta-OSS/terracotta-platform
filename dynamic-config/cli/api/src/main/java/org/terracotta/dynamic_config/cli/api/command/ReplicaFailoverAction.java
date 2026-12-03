@@ -16,58 +16,151 @@
  */
 package org.terracotta.dynamic_config.cli.api.command;
 
+import org.terracotta.common.struct.Measure;
+import org.terracotta.common.struct.TimeUnit;
+import org.terracotta.diagnostic.client.DiagnosticService;
 import org.terracotta.dynamic_config.api.model.Cluster;
+import org.terracotta.dynamic_config.api.model.DisasterRecoveryMode;
+import org.terracotta.dynamic_config.api.model.Node;
 import org.terracotta.dynamic_config.api.model.SettingName;
+import org.terracotta.dynamic_config.api.model.Stripe;
 import org.terracotta.dynamic_config.cli.api.command.Injector.Inject;
 import org.terracotta.diagnostic.model.LogicalServerState;
 import org.terracotta.dynamic_config.api.model.Node.Endpoint;
 import org.terracotta.inet.HostPort;
 
+import java.time.Duration;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import static java.util.Collections.emptyList;
-import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
-import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
+import static java.util.stream.Collectors.joining;
+import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
+import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
+import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE_SUSPENDED;
+import static org.terracotta.diagnostic.model.LogicalServerState.SYNCHRONIZING;
 import static org.terracotta.diagnostic.model.LogicalServerState.UNREACHABLE;
 
 public class ReplicaFailoverAction extends RemoteAction {
+
+  private static final Duration FAILOVER_POLL_INTERVAL = Duration.ofSeconds(1);
 
   @Inject
   public UnsetAction unsetAction = new UnsetAction();
 
   private List<HostPort> nodes = emptyList();
+  private Measure<TimeUnit> failoverWaitTime = Measure.of(60, TimeUnit.SECONDS);
 
   public void setNodes(List<HostPort> nodes) {
     this.nodes = nodes;
   }
 
+  public void setFailoverWaitTime(Measure<TimeUnit> failoverWaitTime) {
+    this.failoverWaitTime = failoverWaitTime;
+  }
+
   @Override
   public void run() {
-    Map<Endpoint, LogicalServerState> allNodes = findRuntimePeersStatus(nodes);
+    Cluster originalCluster = getRuntimeCluster(nodes);
+    Map<Endpoint, LogicalServerState> allNodes = findRuntimePeersStatus(originalCluster, nodes);
     Set<Endpoint> unreachableNodes = filter(allNodes, (endpoint, state) -> state == UNREACHABLE).keySet();
-    Set<Endpoint> replicaNodes = filter(allNodes, (endpoint, state) -> state == REPLICA).keySet();
-    Set<Endpoint> replicaSuspendedNodes = filter(allNodes, (endpoint, state) -> state == REPLICA_SUSPENDED).keySet();
-    Cluster originalCluster = getUpcomingCluster(nodes);
     if (!unreachableNodes.isEmpty()) {
       throw new IllegalStateException("Cannot execute replica-failover: the following nodes are unreachable: "
         + toString(unreachableNodes) + ". Ensure all nodes are online and try again.");
     }
-    if (replicaNodes.size() + replicaSuspendedNodes.size() < originalCluster.getStripeCount()) {
-      throw new IllegalStateException("Cannot trigger replica-failover as one or more nodes are not in the expected"
-        + " PASSIVE-REPLICA or PASSIVE-REPLICA-START state. Please seek support if needed.");
-    }
-    if (!replicaSuspendedNodes.isEmpty()) {
-      output.warn("The following nodes are in PASSIVE-REPLICA-START state (not fully synced): {}. The replica flag will be" +
-        " unset on these nodes, please restart them, and if they fail to transition to ACTIVE, please seek support.", toString(replicaSuspendedNodes));
-    }
+    validateStripes(originalCluster, allNodes);
+
+    Set<Endpoint> nodesToPromote = filter(allNodes, (endpoint, state) -> state.isReplica() || state.isReplicaSuspended()).keySet();
+    triggerFailover(nodesToPromote);
+    waitForFailover(nodesToPromote);
+
     unsetAction.setNodes(nodes);
-    List<ConfigurationInput> inputs = allNodes.keySet().stream()
-      .map(endpoint -> new ConfigurationInput(endpoint.getNodeName() + ":" + SettingName.REPLICA))
+    List<ConfigurationInput> inputs = originalCluster.getNodes().stream().filter(DisasterRecoveryMode.REPLICA::isEnabled)
+      .map(node -> new ConfigurationInput(node.getName() + ":" + SettingName.REPLICA))
       .toList();
     unsetAction.setConfigurationInputs(inputs);
     unsetAction.run();
+    // restart only diagnostic servers
+    restartDiagnosticNodes(filter(allNodes, (endpoint, state) -> state == DIAGNOSTIC).keySet());
+  }
+
+  private void restartDiagnosticNodes(Set<Endpoint> diagnosticNodes) {
+    if (diagnosticNodes.isEmpty()) {
+      return;
+    }
+    output.info("Restarting DIAGNOSTIC nodes: {}", toString(diagnosticNodes));
+    restartNodes(diagnosticNodes, EnumSet.of(PASSIVE, PASSIVE_SUSPENDED, SYNCHRONIZING));
+    output.info("All DIAGNOSTIC nodes came back up");
+  }
+
+  private void triggerFailover(Set<Endpoint> nodesToPromote) {
+    for (Endpoint node : nodesToPromote) {
+      boolean electionStarted;
+      try (DiagnosticService diagnosticService = diagnosticServiceProvider.fetchDiagnosticService(node.getHostPort().createInetSocketAddress())) {
+        electionStarted = diagnosticService.replicaFailoverToActive();
+      } catch (Exception e) {
+        throw new IllegalStateException("Failed to trigger the failover of node " + node.getNodeName() + ": " + e.getMessage(), e);
+      }
+      if (!electionStarted) {
+        throw new IllegalStateException("Failed to trigger the failover of node " + node.getNodeName() + ": the node did not start an election.");
+      }
+    }
+  }
+
+  private void waitForFailover(Set<Endpoint> nodesToPromote) {
+    if (nodesToPromote.isEmpty()) {
+      return;
+    }
+    Duration maximumWaitTime = Duration.ofMillis(failoverWaitTime.getQuantity(TimeUnit.MILLISECONDS));
+    output.info("Waiting for nodes to become ACTIVE: {}", toString(nodesToPromote));
+    long deadline = System.nanoTime() + maximumWaitTime.toNanos();
+    while (true) {
+      Map<Endpoint, LogicalServerState> notActives = filter(getLogicalServerStates(nodesToPromote), (endpoint, state) -> !state.isActive());
+      if (notActives.isEmpty()) {
+        output.info("All replica nodes became ACTIVE. Proceeding to unset the replica setting");
+        return;
+      }
+      if (System.nanoTime() >= deadline) {
+        throw new IllegalStateException("Replica failover is not complete: the following nodes did not become ACTIVE within "
+          + maximumWaitTime.getSeconds() + " seconds: " + notActives.entrySet().stream().map(e -> e.getKey().getNodeName() + "=" + e.getValue()).collect(joining(", ")) + "."
+          + " Please run the command again. If they still do not become ACTIVE, please seek support.");
+      }
+      try {
+        Thread.sleep(FAILOVER_POLL_INTERVAL.toMillis());
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new RuntimeException("Interrupted while waiting for nodes: " + toString(nodesToPromote), e);
+      }
+    }
+  }
+
+  /**
+   * Each stripe must have exactly one node that is either ACTIVE, PASSIVE-REPLICA or PASSIVE-REPLICA-START
+   * and all the other nodes of the stripe must be in DIAGNOSTIC state.
+   */
+  private void validateStripes(Cluster cluster, Map<Endpoint, LogicalServerState> allNodes) {
+    for (Stripe stripe : cluster.getStripes()) {
+      Map<String, LogicalServerState> stripeStates = new LinkedHashMap<>();
+      for (Node node : stripe.getNodes()) {
+        allNodes.forEach((endpoint, state) -> {
+          if (endpoint.getNodeUID().equals(node.getUID())) {
+            stripeStates.put(node.getName(), state);
+          }
+        });
+      }
+      long primaryNodes = stripeStates.values().stream().filter(ReplicaFailoverAction::isAcceptedPrimaryStates).count();
+      boolean othersAreDiagnostic = stripeStates.values().stream().filter(state -> !isAcceptedPrimaryStates(state)).allMatch(state -> state == DIAGNOSTIC);
+      if (primaryNodes != 1 || !othersAreDiagnostic) {
+        throw new IllegalStateException("Cannot execute replica-failover: the nodes are not in the expected states: " + stripe.getName() + stripeStates);
+      }
+    }
+  }
+
+  private static boolean isAcceptedPrimaryStates(LogicalServerState state) {
+    return state.isActive() || state.isReplica() || state.isReplicaSuspended();
   }
 
 }
