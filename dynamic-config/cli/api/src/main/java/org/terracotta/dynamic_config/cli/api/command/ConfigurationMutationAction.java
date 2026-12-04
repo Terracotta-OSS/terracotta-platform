@@ -56,6 +56,7 @@ import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.RELAY;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_START;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
 import static org.terracotta.dynamic_config.api.model.ClusterState.ACTIVATED;
 import static org.terracotta.dynamic_config.api.model.ClusterState.CONFIGURING;
@@ -348,7 +349,7 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
       "This change converts the cluster to a disaster recovery replica. " +
       "If any node fails to restart, it will continue running with its previous configuration until restarted. " +
       "Please verify the node status or restart manually.", toString(endpoints));
-    restartNodes(endpoints, EnumSet.of(REPLICA_SUSPENDED, REPLICA, DIAGNOSTIC));
+    restartNodes(endpoints, EnumSet.of(REPLICA_START, REPLICA, REPLICA_SUSPENDED, DIAGNOSTIC));
   }
 
   /**

@@ -26,8 +26,9 @@ import static org.terracotta.diagnostic.model.LogicalServerState.ACTIVE_SUSPENDE
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.RELAY;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
-import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_START;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE_SUSPENDED;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
 import static org.terracotta.diagnostic.model.LogicalServerState.START_SUSPENDED;
 import static org.terracotta.diagnostic.model.LogicalServerState.SYNCHRONIZING;
 import static org.terracotta.diagnostic.model.LogicalServerState.UNKNOWN;
@@ -56,7 +57,7 @@ public class LogicalServerStateTest {
 
   @Test
   public void parseTest_passive_replica_start() {
-    assertThat(LogicalServerState.parse("PASSIVE-REPLICA-START"), equalTo(REPLICA_SUSPENDED));
+    assertThat(LogicalServerState.parse("PASSIVE-REPLICA-START"), equalTo(REPLICA_START));
   }
 
   @Test
@@ -72,6 +73,18 @@ public class LogicalServerStateTest {
   @Test
   public void enhanceServerState_passive_suspended() {
     assertThat(LogicalServerState.from("PASSIVE-STANDBY", false, true), equalTo(PASSIVE_SUSPENDED));
+  }
+
+  @Test
+  public void enhanceServerState_replica_suspended() {
+    assertThat(LogicalServerState.from("PASSIVE-REPLICA", false, true), equalTo(REPLICA_SUSPENDED));
+    assertThat(LogicalServerState.from("PASSIVE-REPLICA-START", false, true), equalTo(REPLICA_SUSPENDED));
+  }
+
+  @Test
+  public void enhanceServerState_replica_not_blocked() {
+    assertThat(LogicalServerState.from("PASSIVE-REPLICA", false, false), equalTo(REPLICA));
+    assertThat(LogicalServerState.from("PASSIVE-REPLICA-START", false, false), equalTo(REPLICA_START));
   }
 
   @Test
