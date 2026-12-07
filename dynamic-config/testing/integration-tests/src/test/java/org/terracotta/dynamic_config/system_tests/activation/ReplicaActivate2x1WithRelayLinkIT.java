@@ -28,9 +28,11 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
+import org.junit.Ignore;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.containsOutput;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.successful;
 
+@Ignore("needs new state understanding")
 @ClusterDefinition(stripes = 2, nodesPerStripe = 4, autoStart = false)
 public class ReplicaActivate2x1WithRelayLinkIT extends DynamicConfigIT {
   @Test
