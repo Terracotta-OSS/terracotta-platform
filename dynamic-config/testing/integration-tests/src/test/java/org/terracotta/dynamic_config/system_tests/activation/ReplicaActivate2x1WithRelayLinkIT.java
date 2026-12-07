@@ -22,19 +22,24 @@ import org.terracotta.dynamic_config.test_support.DynamicConfigIT;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.time.Duration;
 import java.util.stream.IntStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
-import org.junit.Ignore;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.containsOutput;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.successful;
+import org.terracotta.utilities.test.runtime.Os;
 
-@Ignore("needs new state understanding")
 @ClusterDefinition(stripes = 2, nodesPerStripe = 4, autoStart = false)
 public class ReplicaActivate2x1WithRelayLinkIT extends DynamicConfigIT {
+
+  public ReplicaActivate2x1WithRelayLinkIT() {
+    super(Os.isWindows() ? Duration.ofMinutes(8) : Duration.ofMinutes(4));
+  }
+
   @Test
   public void test_replica_activation_with_relay_link() throws Exception {
     setupPrimaryCluster();

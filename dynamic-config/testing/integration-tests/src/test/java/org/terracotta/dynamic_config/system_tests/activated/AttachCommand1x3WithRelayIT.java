@@ -16,6 +16,7 @@
  */
 package org.terracotta.dynamic_config.system_tests.activated;
 
+import java.time.Duration;
 import org.junit.Test;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
 import org.terracotta.dynamic_config.test_support.DynamicConfigIT;
@@ -24,13 +25,17 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
-import org.junit.Ignore;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.containsOutput;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.successful;
+import org.terracotta.utilities.test.runtime.Os;
 
-@Ignore("needs new relay state understanding")
 @ClusterDefinition(nodesPerStripe = 3, autoStart = false)
 public class AttachCommand1x3WithRelayIT extends DynamicConfigIT {
+
+  public AttachCommand1x3WithRelayIT() {
+    super(Os.isWindows() ? Duration.ofMinutes(8) : Duration.ofMinutes(4));
+  }
+
   @Test
   public void test_passive_attach_with_activated_relay_cluster() throws Exception {
     // activate a 1x2 cluster which contains relay node
