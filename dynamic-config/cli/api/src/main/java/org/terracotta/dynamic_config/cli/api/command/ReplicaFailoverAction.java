@@ -21,6 +21,7 @@ import org.terracotta.common.struct.TimeUnit;
 import org.terracotta.diagnostic.client.DiagnosticService;
 import org.terracotta.dynamic_config.api.model.Cluster;
 import org.terracotta.dynamic_config.api.model.DisasterRecoveryMode;
+import org.terracotta.dynamic_config.api.model.FailoverPriority;
 import org.terracotta.dynamic_config.api.model.Node;
 import org.terracotta.dynamic_config.api.model.SettingName;
 import org.terracotta.dynamic_config.api.model.Stripe;
@@ -32,6 +33,7 @@ import org.terracotta.inet.HostPort;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,6 +45,7 @@ import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE_SUSPENDED;
 import static org.terracotta.diagnostic.model.LogicalServerState.SYNCHRONIZING;
 import static org.terracotta.diagnostic.model.LogicalServerState.UNREACHABLE;
+import static org.terracotta.dynamic_config.api.model.FailoverPriority.Type.CONSISTENCY;
 
 public class ReplicaFailoverAction extends RemoteAction {
 
@@ -75,7 +78,7 @@ public class ReplicaFailoverAction extends RemoteAction {
 
     Set<Endpoint> nodesToPromote = filter(allNodes, (endpoint, state) -> state.isReplica() || state.isReplicaStart() || state.isReplicaSuspended()).keySet();
     triggerFailover(nodesToPromote);
-    waitForFailover(nodesToPromote);
+    waitForFailover(nodesToPromote, isConsistencyMode(originalCluster));
 
     unsetAction.setNodes(nodes);
     List<ConfigurationInput> inputs = originalCluster.getNodes().stream().filter(DisasterRecoveryMode.REPLICA::isEnabled)
@@ -110,7 +113,12 @@ public class ReplicaFailoverAction extends RemoteAction {
     }
   }
 
-  private void waitForFailover(Set<Endpoint> nodesToPromote) {
+  private static boolean isConsistencyMode(Cluster cluster) {
+    FailoverPriority failoverPriority = cluster.getFailoverPriority().orElse(null);
+    return failoverPriority != null && failoverPriority.getType() == CONSISTENCY;
+  }
+
+  private void waitForFailover(Set<Endpoint> nodesToPromote, boolean consistencyMode) {
     if (nodesToPromote.isEmpty()) {
       return;
     }
@@ -128,6 +136,12 @@ public class ReplicaFailoverAction extends RemoteAction {
           + maximumWaitTime.getSeconds() + " seconds: " + notActives.entrySet().stream().map(e -> e.getKey().getNodeName() + "=" + e.getValue()).collect(joining(", ")) + "."
           + " Please run the command again. If they still do not become ACTIVE, please seek support.");
       }
+      if (consistencyMode) {
+        Set<Endpoint> blocked = new LinkedHashSet<>(filter(notActives, (endpoint, state) -> state.isReplicaSuspended()).keySet());
+        if (!blocked.isEmpty()) {
+          allowTransitions(blocked);
+        }
+      }
       try {
         Thread.sleep(FAILOVER_POLL_INTERVAL.toMillis());
       } catch (InterruptedException e) {
@@ -135,6 +149,21 @@ public class ReplicaFailoverAction extends RemoteAction {
         throw new RuntimeException("Interrupted while waiting for nodes: " + toString(nodesToPromote), e);
       }
     }
+  }
+
+  /**
+   * Sends a voter override to the nodes blocked on consistency votes.
+   * The override is only sent when the node is in REPLICA_SUSPENDED state i.e. blocked for consistency votes
+   * Sending it prior to an election has no effect, as starting an election clears all existing vote states.
+   */
+  private void allowTransitions(Set<Endpoint> blockedNodes) {
+    blockedNodes.forEach(endpoint -> {
+      try (DiagnosticService diagnosticService = diagnosticServiceProvider.fetchDiagnosticService(endpoint.getHostPort().createInetSocketAddress())) {
+        diagnosticService.allowRequestedTransition();
+      } catch (Exception e) {
+        throw new IllegalStateException("Failed to allow the transition to ACTIVE of node " + endpoint.getNodeName() + ": " + e.getMessage(), e);
+      }
+    });
   }
 
   /**

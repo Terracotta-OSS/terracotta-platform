@@ -24,6 +24,7 @@ import org.terracotta.common.struct.MemoryUnit;
 import org.terracotta.common.struct.Measure;
 import org.terracotta.common.struct.TimeUnit;
 import org.terracotta.dynamic_config.api.model.Cluster;
+import org.terracotta.dynamic_config.api.model.FailoverPriority;
 import org.terracotta.dynamic_config.api.model.Node;
 import org.terracotta.dynamic_config.api.model.NodeContext;
 import org.terracotta.dynamic_config.api.model.Testing;
@@ -47,6 +48,7 @@ import static org.terracotta.diagnostic.model.LogicalServerState.DIAGNOSTIC;
 import static org.terracotta.diagnostic.model.LogicalServerState.PASSIVE;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA;
 import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_START;
+import static org.terracotta.diagnostic.model.LogicalServerState.REPLICA_SUSPENDED;
 import static org.terracotta.diagnostic.model.LogicalServerState.UNREACHABLE;
 import static org.terracotta.dynamic_config.api.model.Testing.newTestCluster;
 import static org.terracotta.dynamic_config.api.model.Testing.newTestStripe;
@@ -173,6 +175,20 @@ public class ReplicaFailoverActionTest extends BaseTest {
         .andMessage(allOf(
           containsString("Replica failover is not complete: the following nodes did not become ACTIVE within 1 seconds: node2_1=REPLICA."),
           containsString("Please run the command again. If they still do not become ACTIVE, please seek support.")))));
+  }
+
+  @Test
+  public void test_replica_failover_allows_blocked_transition_in_consistency_mode() {
+    cluster.setFailoverPriority(FailoverPriority.consistency());
+    when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(REPLICA, REPLICA_SUSPENDED, ACTIVE);
+    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(REPLICA, ACTIVE);
+
+    ReplicaFailoverAction command = command();
+    command.setNodes(singletonList(HostPort.create("localhost", 9410)));
+    command.run();
+
+    verify(diagnosticServiceMock("localhost", 9410)).allowRequestedTransition();
+    verify(diagnosticServiceMock("localhost", 9411), never()).allowRequestedTransition();
   }
 
   private ReplicaFailoverAction command() {
