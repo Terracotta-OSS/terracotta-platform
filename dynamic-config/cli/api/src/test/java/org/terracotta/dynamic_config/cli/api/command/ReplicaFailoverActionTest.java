@@ -23,6 +23,7 @@ import org.mockito.junit.MockitoJUnitRunner;
 import org.terracotta.common.struct.MemoryUnit;
 import org.terracotta.common.struct.Measure;
 import org.terracotta.common.struct.TimeUnit;
+import org.terracotta.diagnostic.client.connection.DiagnosticServiceProviderException;
 import org.terracotta.dynamic_config.api.model.Cluster;
 import org.terracotta.dynamic_config.api.model.FailoverPriority;
 import org.terracotta.dynamic_config.api.model.Node;
@@ -30,6 +31,8 @@ import org.terracotta.dynamic_config.api.model.NodeContext;
 import org.terracotta.dynamic_config.api.model.Testing;
 import org.terracotta.dynamic_config.cli.api.BaseTest;
 import org.terracotta.inet.HostPort;
+
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
@@ -189,6 +192,26 @@ public class ReplicaFailoverActionTest extends BaseTest {
 
     verify(diagnosticServiceMock("localhost", 9410)).allowRequestedTransition();
     verify(diagnosticServiceMock("localhost", 9411), never()).allowRequestedTransition();
+  }
+
+  @Test
+  public void test_replica_failover_retries_unset_if_diagnostic_connection_fails() {
+    when(diagnosticServiceMock("localhost", 9410).getLogicalServerState()).thenReturn(REPLICA, ACTIVE);
+    when(diagnosticServiceMock("localhost", 9411).getLogicalServerState()).thenReturn(REPLICA, ACTIVE);
+
+    AtomicInteger calls = new AtomicInteger();
+    ReplicaFailoverAction command = command();
+    command.unsetAction = new UnsetAction() {
+      @Override
+      public void run() {
+        if (calls.getAndIncrement() == 0) {
+          throw new DiagnosticServiceProviderException("Failed to connect to: localhost:9410: connection closed");
+        }
+      }
+    };
+    command.setNodes(singletonList(HostPort.create("localhost", 9410)));
+    command.run();
+    assertThat(calls.get(), is(2));
   }
 
   private ReplicaFailoverAction command() {
