@@ -64,6 +64,7 @@ import static org.terracotta.dynamic_config.api.model.Requirement.CLUSTER_ONLINE
 import static org.terracotta.dynamic_config.api.model.Requirement.CLUSTER_RESTART;
 import static org.terracotta.dynamic_config.api.model.Requirement.CONFIG;
 import static org.terracotta.dynamic_config.api.model.Requirement.HIDDEN;
+import static org.terracotta.dynamic_config.api.model.Requirement.NODE_LOCAL_VALIDATION;
 import static org.terracotta.dynamic_config.api.model.Requirement.NODE_RESTART;
 import static org.terracotta.dynamic_config.api.model.Requirement.PRESENCE;
 import static org.terracotta.dynamic_config.api.model.Requirement.RESOLVE_EAGERLY;
@@ -596,7 +597,7 @@ public enum Setting {
           when(CONFIGURING).allow(GET, SET, UNSET).atAnyLevels(),
           when(ACTIVATED).allow(GET, SET).atAnyLevels()
       ),
-      of(NODE_RESTART, PRESENCE),
+      of(NODE_RESTART, PRESENCE, NODE_LOCAL_VALIDATION),
       emptyList(),
       emptyList(),
       (key, value) -> PATH_VALIDATOR.accept(SettingName.NODE_METADATA_DIR, tuple2(key, value))
@@ -619,7 +620,7 @@ public enum Setting {
           when(CONFIGURING).allow(GET, SET, UNSET).atAnyLevels(),
           when(ACTIVATED).allow(GET, SET, UNSET).atAnyLevels()
       ),
-      of(NODE_RESTART),
+      of(NODE_RESTART, NODE_LOCAL_VALIDATION),
       emptyList(),
       emptyList(),
       (key, value) -> PATH_VALIDATOR.accept(SettingName.NODE_LOG_DIR, tuple2(key, value))
@@ -635,7 +636,7 @@ public enum Setting {
           when(CONFIGURING).allow(IMPORT).atLevel(NODE),
           when(CONFIGURING, ACTIVATED).allow(GET, SET, UNSET).atAnyLevels()
       ),
-      EnumSet.noneOf(Requirement.class),
+      of(NODE_LOCAL_VALIDATION),
       emptyList(),
       emptyList(),
       (key, value) -> PATH_VALIDATOR.accept(SettingName.NODE_BACKUP_DIR, tuple2(key, value))
@@ -814,7 +815,7 @@ public enum Setting {
           when(CONFIGURING).allow(IMPORT).atLevel(NODE),
           when(CONFIGURING, ACTIVATED).allow(GET, SET, UNSET).atAnyLevels()
       ),
-      of(NODE_RESTART),
+      of(NODE_RESTART, NODE_LOCAL_VALIDATION),
       emptyList(),
       emptyList(),
       (key, value) -> PATH_VALIDATOR.accept(SettingName.SECURITY_DIR, tuple2(key, value))
@@ -830,7 +831,7 @@ public enum Setting {
           when(CONFIGURING).allow(IMPORT).atLevel(NODE),
           when(CONFIGURING, ACTIVATED).allow(GET, SET, UNSET).atAnyLevels()
       ),
-      of(NODE_RESTART),
+      of(NODE_RESTART, NODE_LOCAL_VALIDATION),
       emptyList(),
       emptyList(),
       (key, value) -> PATH_VALIDATOR.accept(SettingName.SECURITY_AUDIT_LOG_DIR, tuple2(key, value))
@@ -846,7 +847,7 @@ public enum Setting {
           when(CONFIGURING).allow(IMPORT).atLevel(NODE),
           when(CONFIGURING, ACTIVATED).allow(GET, SET, UNSET).atAnyLevels()
       ),
-      of(NODE_RESTART),
+      of(NODE_RESTART, NODE_LOCAL_VALIDATION),
       emptyList(),
       emptyList(),
       (key, value) -> PATH_VALIDATOR.accept(SettingName.SECURITY_LOG_DIR, tuple2(key, value))
@@ -981,7 +982,7 @@ public enum Setting {
           when(CONFIGURING).allow(GET, SET, UNSET).atAnyLevels(),
           when(ACTIVATED, CONFIGURING).allow(GET, SET).atAnyLevels()
       ),
-      EnumSet.noneOf(Requirement.class),
+      of(NODE_LOCAL_VALIDATION),
       emptyList(),
       emptyList(),
       (key, value) -> DATA_DIRS_VALIDATOR.accept(SettingName.DATA_DIRS, tuple2(key, value))

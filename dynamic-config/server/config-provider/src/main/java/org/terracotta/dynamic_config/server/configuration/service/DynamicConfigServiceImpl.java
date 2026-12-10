@@ -135,6 +135,16 @@ public final class DynamicConfigServiceImpl implements TopologyService, DynamicC
   }
 
   @Override
+  public Optional<String> validateChange(DynamicConfigNomadChange change) {
+    requireNonNull(change);
+    if (!isActivated()) {
+      throw new IllegalStateException("Unable to validate change: this node is not activated");
+    }
+    LOGGER.info("Validating change without applying it: {}", change.getSummary());
+    return nomadServerManager.validateChange(change);
+  }
+
+  @Override
   public void addStateTo(StateDumpCollector stateDumpCollector) {
     stateDumpCollector.addState("licensePath", licensing.getLicenseFile().toString());
     stateDumpCollector.addState("hasLicenseFile", licensing.isInstalled());

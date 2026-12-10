@@ -1,6 +1,6 @@
 /*
  * Copyright Terracotta, Inc.
- * Copyright IBM Corp. 2024, 2025
+ * Copyright IBM Corp. 2024, 2026
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -38,6 +38,12 @@ public enum Requirement {
    * APPLY TO NODE SETTING ONLY
    */
   NODE_RESTART,
+
+  /**
+   * Setting change requires validation against the targeted node's local machine (e.g. directory paths).
+   * APPLY TO NODE SETTING ONLY
+   */
+  NODE_LOCAL_VALIDATION,
 
   /**
    * A setting that must be eagerly resolved (placeholders) on server-side as soon as possible before any configuration parsing.
