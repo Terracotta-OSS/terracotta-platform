@@ -19,6 +19,7 @@ package org.terracotta.dynamic_config.cli.api.command;
 import org.terracotta.common.struct.Measure;
 import org.terracotta.common.struct.TimeUnit;
 import org.terracotta.diagnostic.client.DiagnosticService;
+import org.terracotta.diagnostic.client.connection.DiagnosticServiceProviderException;
 import org.terracotta.dynamic_config.api.model.Cluster;
 import org.terracotta.dynamic_config.api.model.DisasterRecoveryMode;
 import org.terracotta.dynamic_config.api.model.FailoverPriority;
@@ -50,6 +51,8 @@ import static org.terracotta.dynamic_config.api.model.FailoverPriority.Type.CONS
 public class ReplicaFailoverAction extends RemoteAction {
 
   private static final Duration FAILOVER_POLL_INTERVAL = Duration.ofSeconds(1);
+  private static final Duration DIAGNOSTIC_CONNECTION_RETRY_INTERVAL = Duration.ofMillis(100);
+  private static final int DIAGNOSTIC_CONNECTION_MAX_ATTEMPTS = 20;
 
   @Inject
   public UnsetAction unsetAction = new UnsetAction();
@@ -85,9 +88,30 @@ public class ReplicaFailoverAction extends RemoteAction {
       .map(node -> new ConfigurationInput(node.getName() + ":" + SettingName.REPLICA))
       .toList();
     unsetAction.setConfigurationInputs(inputs);
-    unsetAction.run();
+    // The replica or replica-start nodes state return ACTIVE after failover, but all Active services might not be completely up yet
+    // so diagnostic connections made by the unset action can fail for a short while, so retry in that case.
+    retryOnDiagnosticConnectionFailure(unsetAction);
     // restart only diagnostic servers
     restartDiagnosticNodes(filter(allNodes, (endpoint, state) -> state == DIAGNOSTIC).keySet());
+  }
+
+  private void retryOnDiagnosticConnectionFailure(Runnable action) {
+    for (int i = 0; i < DIAGNOSTIC_CONNECTION_MAX_ATTEMPTS; i++) {
+      try {
+        action.run();
+        return;
+      } catch (DiagnosticServiceProviderException e) {
+        if (i == DIAGNOSTIC_CONNECTION_MAX_ATTEMPTS - 1) {
+          throw e;
+        }
+        try {
+          Thread.sleep(DIAGNOSTIC_CONNECTION_RETRY_INTERVAL.toMillis());
+        } catch (InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          throw e;
+        }
+      }
+    }
   }
 
   private void restartDiagnosticNodes(Set<Endpoint> diagnosticNodes) {
