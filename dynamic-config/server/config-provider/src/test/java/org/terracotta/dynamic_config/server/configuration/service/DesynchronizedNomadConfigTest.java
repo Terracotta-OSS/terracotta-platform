@@ -31,7 +31,9 @@ import static java.util.Collections.singletonList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -72,6 +74,7 @@ import org.terracotta.dynamic_config.api.json.DynamicConfigJsonModule;
 import org.terracotta.dynamic_config.api.model.Cluster;
 import org.terracotta.dynamic_config.api.model.Configuration;
 import org.terracotta.dynamic_config.api.model.FailoverPriority;
+import org.terracotta.dynamic_config.api.model.LockContext;
 import org.terracotta.dynamic_config.api.model.Node;
 import org.terracotta.dynamic_config.api.model.NodeContext;
 import org.terracotta.dynamic_config.api.model.Setting;
@@ -83,6 +86,8 @@ import static org.terracotta.dynamic_config.api.model.Setting.OFFHEAP_RESOURCES;
 import org.terracotta.dynamic_config.api.model.Version;
 import org.terracotta.dynamic_config.api.model.nomad.Applicability;
 import org.terracotta.dynamic_config.api.model.nomad.ClusterActivationNomadChange;
+import org.terracotta.dynamic_config.api.model.nomad.LockConfigNomadChange;
+import org.terracotta.dynamic_config.api.model.nomad.MultiSettingNomadChange;
 import org.terracotta.dynamic_config.api.model.nomad.SettingNomadChange;
 import org.terracotta.dynamic_config.api.server.ConfigChangeHandler;
 import org.terracotta.dynamic_config.api.server.ConfigChangeHandlerManager;
@@ -334,6 +339,68 @@ public class DesynchronizedNomadConfigTest {
       AtomicInteger memory = new AtomicInteger();
       runConcurrentNomadTx(4, idx -> SettingNomadChange.set(Applicability.cluster(), OFFHEAP_RESOURCES, "main", (1 + memory.incrementAndGet()) + "GB"));
     });
+  }
+
+  @Test
+  public void test_validate_change_does_not_write_anything() throws NomadException {
+    Path root = copy(rootName);
+    try (FakeNode active = FakeNode.create(root.resolve("node1").resolve("config"))) {
+      DynamicConfigService dynamicConfigService = active.manager.getDynamicConfigService();
+      int changeCount = active.nomad.getChangeHistory().size();
+
+      // rejected by the change handler
+      Optional<String> rejection = dynamicConfigService.validateChange(new MultiSettingNomadChange(SettingNomadChange.set(Applicability.cluster(), OFFHEAP_RESOURCES, "main", "64MB")));
+      assertThat(rejection.isPresent(), is(true));
+      assertThat(rejection.get(), containsString("New offheap-resource size: 64MB should be larger than the old size: 512MB"));
+
+      // accepted
+      assertThat(dynamicConfigService.validateChange(new MultiSettingNomadChange(SettingNomadChange.set(Applicability.cluster(), OFFHEAP_RESOURCES, "main", "2GB"))).isPresent(), is(false));
+
+      // nothing was written, and the node is not left with a prepared change
+      assertThat(active.nomad.getChangeHistory(), hasSize(changeCount));
+      assertThat(active.manager.getConfiguration().get().getCluster().getOffheapResources().orDefault().get("main"), is(equalTo(Measure.of(512, MemoryUnit.MB))));
+      try (NomadClient<NodeContext> nomadClient = createNomadClient(active)) {
+        runNormalChange(nomadClient);
+      }
+    }
+  }
+
+  @Test
+  public void test_validate_change_ignores_config_lock() throws NomadException {
+    Path root = copy(rootName);
+    try (FakeNode active = FakeNode.create(root.resolve("node1").resolve("config"));
+         NomadClient<NodeContext> nomadClient = createNomadClient(active)) {
+      NomadFailureReceiver<NodeContext> failureRecorder = new NomadFailureReceiver<>();
+      nomadClient.tryApplyChange(failureRecorder, new LockConfigNomadChange(new LockContext(UUID.randomUUID().toString(), "owner", "tags")));
+      failureRecorder.reThrowErrors();
+
+      // a change without the lock token is rejected
+      try {
+        runNormalChange(nomadClient);
+        fail();
+      } catch (IllegalStateException e) {
+        assertThat(e.getMessage(), containsString("changes are not allowed as config is locked by 'owner (tags)'"));
+      }
+
+      // but the validation of a change does not check the lock
+      DynamicConfigService dynamicConfigService = active.manager.getDynamicConfigService();
+      assertThat(dynamicConfigService.validateChange(new MultiSettingNomadChange(SettingNomadChange.set(Applicability.cluster(), OFFHEAP_RESOURCES, "main", "2GB"))).isPresent(), is(false));
+      assertThat(dynamicConfigService.validateChange(new MultiSettingNomadChange(SettingNomadChange.set(Applicability.cluster(), OFFHEAP_RESOURCES, "main", "64MB"))).isPresent(), is(true));
+    }
+  }
+
+  @Test
+  public void test_validate_change_fails_when_node_is_not_activated() throws NomadException {
+    Path root = copy(rootName);
+    try (FakeNode active = FakeNode.create(root.resolve("node1").resolve("config"))) {
+      active.reset();
+      try {
+        active.manager.getDynamicConfigService().validateChange(new MultiSettingNomadChange(SettingNomadChange.set(Applicability.cluster(), OFFHEAP_RESOURCES, "main", "2GB")));
+        fail();
+      } catch (IllegalStateException e) {
+        assertThat(e.getMessage(), containsString("not activated"));
+      }
+    }
   }
 
   private void runConcurrentNomadTx(int concurrency, Function<Integer, NomadChange> changeFactory) {

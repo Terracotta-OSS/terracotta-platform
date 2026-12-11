@@ -42,7 +42,9 @@ import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
@@ -62,6 +64,7 @@ import static org.terracotta.dynamic_config.api.model.ClusterState.ACTIVATED;
 import static org.terracotta.dynamic_config.api.model.ClusterState.CONFIGURING;
 import static org.terracotta.dynamic_config.api.model.Requirement.CLUSTER_ONLINE;
 import static org.terracotta.dynamic_config.api.model.Requirement.CLUSTER_RESTART;
+import static org.terracotta.dynamic_config.api.model.Requirement.NODE_LOCAL_VALIDATION;
 import static org.terracotta.dynamic_config.api.model.Requirement.NODE_RESTART;
 import static org.terracotta.dynamic_config.api.model.Scope.NODE;
 
@@ -101,6 +104,8 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
     // will keep track of the targeted nodes for the changes of a node setting
     Collection<String> nodesRequiringRestart = new TreeSet<>();
     Collection<String> targetedNodes = new TreeSet<>();
+    // relay nodes targeted by a change that must be validated against their own machine
+    Collection<String> relayNodesToValidate = new TreeSet<>();
 
     // applying the set/unset operation to the cluster in memory for validation
     for (Configuration c : configurations) {
@@ -113,13 +118,20 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
           .filter(o -> o.getScope() == NODE)
           .map(PropertyHolder::getName)
           .filter(originalCluster::containsNode)
-          // we filter out relay nodes, they are not contacted to apply configuration changes at runtime
-          // Instead, they will be automatically restarted to sync configuration changes during passive sync
-          .filter(name -> !originalCluster.is(name, DisasterRecoveryMode.RELAY))
           .forEach(name -> {
-            targetedNodes.add(name);
-            if (c.getSetting().requires(NODE_RESTART)) {
-              nodesRequiringRestart.add(name);
+            if (originalCluster.is(name, DisasterRecoveryMode.RELAY)) {
+              // relay nodes are not contacted to apply configuration changes at runtime
+              // Instead, they will be automatically restarted to sync configuration changes during passive sync.
+              // But they must validate beforehand the changes validated against their own machine (i.e. a directory),
+              // otherwise they might not be able to restart.
+              if (c.getSetting().requires(NODE_LOCAL_VALIDATION)) {
+                relayNodesToValidate.add(name);
+              }
+            } else {
+              targetedNodes.add(name);
+              if (c.getSetting().requires(NODE_RESTART)) {
+                nodesRequiringRestart.add(name);
+              }
             }
           });
     }
@@ -168,6 +180,7 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
       // cluster is active, we need to run a nomad change and eventually a restart
       MultiSettingNomadChange changes = getNomadChanges(updatedCluster);
       ensureClusterIsReadyForChange(originalCluster, onlineNodes, requiresAllNodesAlive());
+      validateChangeOnRelayNodes(relayNodesToValidate, onlineRelayNodes, changes);
       output.info("Applying new configuration change(s) to activated nodes: {}", toString(onlineNodes.keySet()));
       runConfigurationChange(originalCluster, updatedCluster, onlineNodes, changes);
 
@@ -341,6 +354,62 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
     if (!relayNodes.isEmpty() && !replicaNodes.isEmpty()) {
       throw new IllegalStateException("Cannot set replica on nodes: " + toString(replicaNodes) + " while relay is enabled on nodes: " + toString(relayNodes) + ". " +
         "Please disable relay on all nodes first, then set replica in a separate command.");
+    }
+  }
+
+  /**
+   * Asks targeted relay nodes to validate machine-local changes before committing.
+   * <p>
+   * Relay nodes are not part of the Nomad transaction and only receive changes by restarting and syncing.
+   * Pre-validating prevents a relay from syncing an invalid config or unwritable directory and failing to restart.
+   * A rejection always fails the command; an unreachable relay fails unless force is enabled.
+   */
+  private void validateChangeOnRelayNodes(Collection<String> relayNodes, Collection<Endpoint> onlineRelayNodes, MultiSettingNomadChange changes) {
+    if (relayNodes.isEmpty()) {
+      return;
+    }
+
+    Map<String, Endpoint> onlineRelayEndpoints = onlineRelayNodes.stream()
+      .filter(Objects::nonNull).filter(e -> e.getNodeName() != null)
+      .collect(toMap(Endpoint::getNodeName, identity(), (e1, e2) -> e1));
+    Map<String, String> rejections = new TreeMap<>();
+    Map<String, String> notValidated = new TreeMap<>();
+
+    for (String relayNode : relayNodes) {
+      Endpoint endpoint = onlineRelayEndpoints.get(relayNode);
+      if (endpoint == null) {
+        notValidated.put(relayNode, "node is not reachable");
+        continue;
+      }
+      output.info("Validating new configuration change(s) on relay node: {}", relayNode);
+      try {
+        withDynamicConfigService(endpoint, dynamicConfigService -> dynamicConfigService.validateChange(changes))
+            .ifPresent(reason -> rejections.put(relayNode, reason));
+      } catch (RuntimeException e) {
+        LOGGER.debug("Unable to validate change on relay node: {}", relayNode, e);
+        notValidated.put(relayNode, "unable to validate the change: " + e.getMessage());
+      }
+    }
+
+    if (!rejections.isEmpty()) {
+      throw new IllegalStateException("The change cannot be applied because it was rejected by relay node(s):" + lineSeparator() +
+          rejections.entrySet().stream().map(e -> " - " + e.getKey() + ": " + e.getValue()).collect(Collectors.joining(lineSeparator())));
+    }
+
+    if (!notValidated.isEmpty()) {
+      String details = notValidated.entrySet().stream().map(e -> " - " + e.getKey() + ": " + e.getValue()).collect(Collectors.joining(lineSeparator()));
+      if (!force) {
+        throw new IllegalStateException("The change targets relay node(s) that must validate it, but they could not be asked to:" + lineSeparator() +
+            details + lineSeparator() +
+            "Please ensure these relay nodes are online.");
+      } else {
+        output.warn(lineSeparator() +
+            "=======================================================================================" + lineSeparator() +
+            "WARNING: The change was not validated on relay node(s):" + lineSeparator() +
+            details + lineSeparator() +
+            "These relay nodes might not be able to restart with the new configuration." + lineSeparator() +
+            "=======================================================================================" + lineSeparator());
+      }
     }
   }
 

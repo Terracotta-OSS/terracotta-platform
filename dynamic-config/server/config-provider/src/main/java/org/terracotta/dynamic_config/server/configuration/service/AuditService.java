@@ -17,6 +17,7 @@
 package org.terracotta.dynamic_config.server.configuration.service;
 
 import org.terracotta.dynamic_config.api.model.Cluster;
+import org.terracotta.dynamic_config.api.model.nomad.DynamicConfigNomadChange;
 import org.terracotta.dynamic_config.api.service.DynamicConfigService;
 import org.terracotta.dynamic_config.api.service.NomadChangeInfo;
 import org.terracotta.server.Server;
@@ -44,6 +45,12 @@ public class AuditService implements DynamicConfigService {
   public void applyChanges(NomadChangeInfo[] nomadChanges, Cluster cluster) {
     server.audit("Reset and sync invoked", new Properties());
     dynamicConfigService.applyChanges(nomadChanges, cluster);
+  }
+
+  @Override
+  public Optional<String> validateChange(DynamicConfigNomadChange change) {
+    server.audit("Validate change invoked: " + change.getSummary(), new Properties());
+    return dynamicConfigService.validateChange(change);
   }
 
   @Override
