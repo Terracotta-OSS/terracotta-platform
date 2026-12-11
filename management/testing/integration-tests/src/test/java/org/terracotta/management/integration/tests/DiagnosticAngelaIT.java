@@ -36,10 +36,7 @@ import org.terracotta.connection.Diagnostics;
 import org.terracotta.connection.DiagnosticsFactory;
 import org.terracotta.connection.entity.EntityRef;
 import org.terracotta.management.entity.nms.NmsConfig;
-import org.terracotta.management.entity.nms.client.DefaultNmsService;
-import org.terracotta.management.entity.nms.client.NmsEntity;
 import org.terracotta.management.entity.nms.client.NmsEntityFactory;
-import org.terracotta.management.entity.nms.client.NmsService;
 import org.terracotta.management.entity.sample.client.CacheFactory;
 
 import java.io.IOException;
@@ -53,7 +50,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 import static org.hamcrest.core.StringContains.containsString;
 import static org.junit.Assert.fail;
@@ -203,9 +199,7 @@ public class DiagnosticAngelaIT {
     managementConnection = ConnectionFactory.connect(uri, properties);
 
     NmsEntityFactory nmsEntityFactory = new NmsEntityFactory(managementConnection, NMS_ENTITY_NAME);
-    NmsEntity nmsEntity = nmsEntityFactory.retrieveOrCreate(new NmsConfig());
-    NmsService nmsService = new DefaultNmsService(nmsEntity);
-    nmsService.setOperationTimeout(60, TimeUnit.SECONDS);
+    nmsEntityFactory.retrieveOrCreate(new NmsConfig());
   }
 
   private void addWebappNode(URI uri, String path) throws Exception {
