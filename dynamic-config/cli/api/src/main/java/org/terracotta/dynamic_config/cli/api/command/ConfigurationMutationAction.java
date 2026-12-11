@@ -30,6 +30,7 @@ import org.terracotta.dynamic_config.api.model.Node.Endpoint;
 import org.terracotta.dynamic_config.api.model.Operation;
 import org.terracotta.dynamic_config.api.model.PropertyHolder;
 import org.terracotta.dynamic_config.api.model.UID;
+import org.terracotta.dynamic_config.api.model.Setting;
 import org.terracotta.dynamic_config.api.model.nomad.MultiSettingNomadChange;
 import org.terracotta.dynamic_config.api.model.nomad.SettingNomadChange;
 import org.terracotta.dynamic_config.api.service.ClusterValidator;
@@ -74,6 +75,7 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
 
   protected boolean autoRestart;
   protected boolean force;
+  protected boolean allowReplicaUnset;
 
   protected ConfigurationMutationAction(Operation operation) {
     super(operation);
@@ -85,6 +87,10 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
 
   public void setForce(boolean force) {
     this.force = force;
+  }
+
+  public void setAllowReplicaUnset(boolean allowReplicaUnset) {
+    this.allowReplicaUnset = allowReplicaUnset;
   }
 
   @Override
@@ -137,6 +143,7 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
     }
 
     ensureRelayIsDisabledBeforeSettingReplica(originalCluster, updatedCluster);
+    ensureReplicaIsNotDisabledDirectly();
 
     if (updatedCluster.equals(originalCluster)) {
       String message = "The requested update will not result in any change to the cluster configuration.";
@@ -354,6 +361,19 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
     if (!relayNodes.isEmpty() && !replicaNodes.isEmpty()) {
       throw new IllegalStateException("Cannot set replica on nodes: " + toString(replicaNodes) + " while relay is enabled on nodes: " + toString(relayNodes) + ". " +
         "Please disable relay on all nodes first, then set replica in a separate command.");
+    }
+  }
+
+  private void ensureReplicaIsNotDisabledDirectly() {
+    if (!isActivated || allowReplicaUnset) {
+      return;
+    }
+    boolean unsetReplica = configurations.stream()
+        .filter(c -> c.getSetting() == Setting.REPLICA)
+        .anyMatch(c -> operation == Operation.UNSET || "false".equals(c.getValue().orElse("")));
+    if (unsetReplica) {
+      throw new IllegalStateException("Unset of 'replica' is not allowed as it can lead to premature replica failover if nodes restart. "
+          + "Please use 'replica-failover' command.");
     }
   }
 

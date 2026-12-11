@@ -241,20 +241,40 @@ public class ReplicaSetUnsetRestartTest extends BaseTest {
   }
 
   @Test
-  public void test_unset_replica_does_not_restart_nodes() throws Exception {
+  public void test_unset_replica_directly_is_blocked() throws Exception {
     mockCluster(replicaCluster1x2(), REPLICA, DIAGNOSTIC);
 
-    createCommand(new UnsetAction(), HostPort.create("localhost", 9411), "node1:replica").run();
+    UnsetAction command = createCommand(new UnsetAction(), HostPort.create("localhost", 9411), "node1:replica");
 
-    verify(nomadManager).runConfigurationChangeViaDiagnostic(any(), any(), any());
+    assertThat(
+      command::run,
+      is(throwing(instanceOf(IllegalStateException.class)).andMessage(startsWith("Unset of 'replica' is not allowed"))));
+
+    verify(nomadManager, never()).runConfigurationChangeViaDiagnostic(any(), any(), any());
     verifyZeroInteractions(restartService);
   }
 
   @Test
-  public void test_set_replica_false_does_not_restart_nodes() throws Exception {
+  public void test_set_replica_false_directly_is_blocked() throws Exception {
     mockCluster(replicaCluster1x2(), REPLICA, DIAGNOSTIC);
 
-    createCommand(new SetAction(), HostPort.create("localhost", 9411), "stripe.1.node.1.replica=false").run();
+    SetAction command = createCommand(new SetAction(), HostPort.create("localhost", 9411), "stripe.1.node.1.replica=false");
+
+    assertThat(
+      command::run,
+      is(throwing(instanceOf(IllegalStateException.class)).andMessage(startsWith("Unset of 'replica' is not allowed"))));
+
+    verify(nomadManager, never()).runConfigurationChangeViaDiagnostic(any(), any(), any());
+    verifyZeroInteractions(restartService);
+  }
+
+  @Test
+  public void test_unset_replica_allowed_when_explicitly_permitted() throws Exception {
+    mockCluster(replicaCluster1x2(), REPLICA, DIAGNOSTIC);
+
+    UnsetAction command = createCommand(new UnsetAction(), HostPort.create("localhost", 9411), "node1:replica");
+    command.setAllowReplicaUnset(true);
+    command.run();
 
     verify(nomadManager).runConfigurationChangeViaDiagnostic(any(), any(), any());
     verifyZeroInteractions(restartService);
