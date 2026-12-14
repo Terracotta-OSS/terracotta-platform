@@ -16,8 +16,6 @@
  */
 package org.terracotta.management.integration.tests;
 
-import org.junit.After;
-import org.junit.Before;
 import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
@@ -84,15 +82,61 @@ public class DiagnosticAngelaIT {
 
   private final AngelaRule angela = new AngelaRule(ANGELA_ORCHESTRATOR_RULE::getAngelaOrchestrator, createConfigurationContext(), false, false);
 
-  // The angela rule is the outer rule: it stops the servers after the @After method has closed the client resources
+  // The angela rule is the outer rule: it stops the servers after the test has closed the client resources
   @Rule
   public final RuleChain rules = RuleChain.outerRule(angela).around(Timeout.seconds(TEST_TIMEOUT_SECONDS));
 
   private final List<CacheFactory> webappNodes = new ArrayList<>();
   private Connection managementConnection;
 
-  @Before
-  public void setUp() throws Exception {
+  @Test
+  public void cluster_state_dump() throws Exception {
+    try {
+      setUp();
+
+      Properties properties = new Properties();
+      properties.setProperty(ConnectionPropertyNames.CONNECTION_TIMEOUT, "10000");
+      properties.setProperty(ConnectionPropertyNames.CONNECTION_NAME, "diagnostic");
+      properties.setProperty(DiagnosticsFactory.REQUEST_TIMEOUT, "10000");
+      properties.setProperty(DiagnosticsFactory.REQUEST_TIMEOUT_MESSAGE, "10000");
+      URI uri = URI.create("diagnostic://" + authority());
+
+      List<String> expectedLines = Files.readAllLines(Paths.get(getClass().getResource("/state-dump-partial.txt").toURI()), StandardCharsets.UTF_8);
+
+      // retries until every line is found in the same dump; the JUnit timeout bounds the loop
+      while (true) {
+        String dump;
+        try (Connection connection = ConnectionFactory.connect(uri, properties)) {
+          EntityRef<Diagnostics, Object, Void> ref = connection.getEntityRef(Diagnostics.class, 1, "root");
+          Diagnostics diagnostics = ref.fetchEntity(null);
+          dump = diagnostics.getClusterState();
+        }
+        System.out.println(dump);
+
+        Set<String> missing = new LinkedHashSet<>();
+        for (String line : expectedLines) {
+          if (!containsString(line).matches(dump)) {
+            System.out.println("==> MISSING: " + line);
+            missing.add(line);
+          }
+        }
+        if (missing.isEmpty()) {
+          return;
+        }
+
+        try {
+          Thread.sleep(1_000);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          fail("interrupted, " + missing.size() + " line(s) of state-dump-partial.txt still missing from the cluster state dump:\n" + String.join("\n", missing));
+        }
+      }
+    } finally {
+      tearDown();
+    }
+  }
+
+  private void setUp() throws Exception {
     // The node is started activated, with its whole configuration given on the command line, instead of being
     // started unconfigured and activated with the config-tool: the sample plugin MapProvider requires the
     // OffHeapResources service when the server starts, which only exists once the node is configured (as with Galvan).
@@ -113,8 +157,7 @@ public class DiagnosticAngelaIT {
     }
   }
 
-  @After
-  public void tearDown() throws Exception {
+  private void tearDown() throws Exception {
     for (CacheFactory webappNode : webappNodes) {
       // the connection is null if the node failed to connect
       if (webappNode.getConnection() != null) {
@@ -123,47 +166,6 @@ public class DiagnosticAngelaIT {
     }
     if (managementConnection != null) {
       managementConnection.close();
-    }
-  }
-
-  @Test
-  public void cluster_state_dump() throws Exception {
-    Properties properties = new Properties();
-    properties.setProperty(ConnectionPropertyNames.CONNECTION_TIMEOUT, "10000");
-    properties.setProperty(ConnectionPropertyNames.CONNECTION_NAME, "diagnostic");
-    properties.setProperty(DiagnosticsFactory.REQUEST_TIMEOUT, "10000");
-    properties.setProperty(DiagnosticsFactory.REQUEST_TIMEOUT_MESSAGE, "10000");
-    URI uri = URI.create("diagnostic://" + authority());
-
-    List<String> expectedLines = Files.readAllLines(Paths.get(getClass().getResource("/state-dump-partial.txt").toURI()), StandardCharsets.UTF_8);
-
-    // retries until every line is found in the same dump; the JUnit timeout bounds the loop
-    while (true) {
-      String dump;
-      try (Connection connection = ConnectionFactory.connect(uri, properties)) {
-        EntityRef<Diagnostics, Object, Void> ref = connection.getEntityRef(Diagnostics.class, 1, "root");
-        Diagnostics diagnostics = ref.fetchEntity(null);
-        dump = diagnostics.getClusterState();
-      }
-      System.out.println(dump);
-
-      Set<String> missing = new LinkedHashSet<>();
-      for (String line : expectedLines) {
-        if (!containsString(line).matches(dump)) {
-          System.out.println("==> MISSING: " + line);
-          missing.add(line);
-        }
-      }
-      if (missing.isEmpty()) {
-        return;
-      }
-
-      try {
-        Thread.sleep(1_000);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        fail("interrupted, " + missing.size() + " line(s) of state-dump-partial.txt still missing from the cluster state dump:\n" + String.join("\n", missing));
-      }
     }
   }
 
