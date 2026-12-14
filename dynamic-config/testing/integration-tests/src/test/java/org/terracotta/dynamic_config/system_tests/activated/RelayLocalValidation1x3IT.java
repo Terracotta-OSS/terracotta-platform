@@ -137,8 +137,11 @@ public class RelayLocalValidation1x3IT extends DynamicConfigIT {
     assertThat(configTool("--lock-token", lockContext.getToken(), "set", "-s", "localhost:" + getNodePort(), "-c", getNodeName(1, 3) + ":log-dir=" + logDir),
       is(successful()));
     // the relay node is automatically restarted to sync the change
+    waitUntil(() -> configTool("get", "-s", "localhost:" + getNodePort(1, 3), "-c", getNodeName(1, 3) + ":log-dir"),
+      allOf(successful(), containsOutput(logDir.toString())), WAIT_UNTIL);
     waitForPassiveRelay(1, 3);
-    assertThat(configTool("--lock-token", lockContext.getToken(), "unlock-config", "-s", "localhost:" + getNodePort()), is(successful()));
+    waitUntil(() -> configTool("--lock-token", lockContext.getToken(), "unlock-config", "-s", "localhost:" + getNodePort()),
+      is(successful()), WAIT_UNTIL);
   }
 
   private void assertRejectedByRelay(String setting) {
