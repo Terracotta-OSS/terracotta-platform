@@ -441,23 +441,20 @@ public class ClusterValidatorTest {
 
   @Test
   public void testGoodDR_relay() {
-    // Single node with relay enabled
+    // Single node with relay enabled: allowed while configuring, so that it can be attached to a stripe
     Node node1 = newTestNode("node1", "localhost1", Testing.N_UIDS[1])
       .setRelay(true)
       .setReplicaHostname("replica-host")
       .setReplicaPort(9410);
-    new ClusterValidator(newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node1))).validate(ClusterState.ACTIVATED);
+    new ClusterValidator(newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node1))).validate(ClusterState.CONFIGURING);
 
     Node node3 = newTestNode("node3", "localhost3", Testing.N_UIDS[3])
       .setRelay(true)
       .setReplicaHostname("replica-host")
       .setReplicaPort(9410);
 
-    // Multiple nodes with relay in same stripe
-    new ClusterValidator(newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node1, node3))).validate(ClusterState.ACTIVATED);
-    // Multiple nodes with relay in different stripes
-    new ClusterValidator(newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node1),
-      newTestStripe("stripe2", Testing.S_UIDS[2]).addNode(node3))).validate(ClusterState.ACTIVATED);
+    // Multiple nodes with relay in same stripe, while configuring
+    new ClusterValidator(newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node1, node3))).validate(ClusterState.CONFIGURING);
 
     // Mixed nodes with and without relay
     Node node4 = newTestNode("node4", "localhost4", Testing.N_UIDS[4]).setRelay(false);
@@ -468,8 +465,42 @@ public class ClusterValidatorTest {
       .setReplicaPort(9411);
     new ClusterValidator(newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node1, node4, node6))).validate(ClusterState.ACTIVATED);
 
+    // Relay nodes in different stripes, each stripe with a non-relay node
+    new ClusterValidator(newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node1, node4),
+      newTestStripe("stripe2", Testing.S_UIDS[2]).addNodes(node3, node5))).validate(ClusterState.ACTIVATED);
+
     // No DR properties configured
     new ClusterValidator(newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node4, node5))).validate(ClusterState.ACTIVATED);
+  }
+
+  @Test
+  public void testBadDR_activatedStripeWithOnlyRelayNodes() {
+    Node node1 = newTestNode("node1", "localhost1", Testing.N_UIDS[1])
+      .setRelay(true)
+      .setReplicaHostname("replica-host")
+      .setReplicaPort(9410);
+    Node node2 = newTestNode("node2", "localhost2", Testing.N_UIDS[2])
+      .setRelay(true)
+      .setReplicaHostname("replica-host")
+      .setReplicaPort(9411);
+    Node node3 = newTestNode("node3", "localhost3", Testing.N_UIDS[3]);
+
+    // single relay node in a stripe
+    assertClusterValidationFails(
+      "Stripe with name: stripe1 has only relay nodes: [node1]. A stripe must have at least 1 non-relay node.",
+      newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node1)));
+
+    // all the nodes of a stripe are relays
+    assertClusterValidationFails(
+      "Stripe with name: stripe1 has only relay nodes: [node1, node2]. A stripe must have at least 1 non-relay node.",
+      newTestCluster("cluster1", newTestStripe("stripe1").addNodes(node1, node2)));
+
+    // the other stripe has a non-relay node
+    assertClusterValidationFails(
+      "Stripe with name: stripe2 has only relay nodes: [node2]. A stripe must have at least 1 non-relay node.",
+      newTestCluster("cluster1",
+        newTestStripe("stripe1").addNodes(node1, node3),
+        newTestStripe("stripe2", Testing.S_UIDS[2]).addNodes(node2)));
   }
 
   @Test

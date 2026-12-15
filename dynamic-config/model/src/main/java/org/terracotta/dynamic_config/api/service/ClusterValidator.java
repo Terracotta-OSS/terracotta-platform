@@ -100,7 +100,7 @@ public class ClusterValidator {
     validateDataDirs();
     validateSecurity();
     validateFailoverSetting(clusterState);
-    validateDRSetting();
+    validateDRSetting(clusterState);
     if (version.amongst(EnumSet.of(V2))) {
       validateStripeNames();
       validateUIDs();
@@ -198,7 +198,7 @@ public class ClusterValidator {
     }
   }
 
-  private void validateDRSetting() {
+  private void validateDRSetting(ClusterState clusterState) {
     Collection<Node> nodes = cluster.getNodes();
     // Validate each node's disaster recovery settings
     // - No node can have both relay and replica enabled
@@ -206,6 +206,18 @@ public class ClusterValidator {
     // - When node.replica=true, node must have replica properties configured
     // - When node.relay=true, node must have relay properties configured
     nodes.forEach(this::checkDRModeAndProperties);
+
+    // a relay node syncs from the active of its stripe, so an activated stripe needs at least 1 non-relay node to be the active.
+    // Not checked when configuring, so that a relay node can be started alone and then attached to a stripe.
+    if (clusterState == ClusterState.ACTIVATED) {
+      for (Stripe stripe : cluster.getStripes()) {
+        if (!stripe.getNodes().isEmpty() && stripe.getNodes().stream().allMatch(DisasterRecoveryMode::isRelay)) {
+          // Stripe with name: stripe1 has only relay nodes: [node1, node2]. A stripe must have at least 1 non-relay node.
+          throw new MalformedClusterException("Stripe with name: " + stripe.getName() + " has only relay nodes: " + enabledNodeNames(stripe.getNodes(), DisasterRecoveryMode.RELAY) + ". " +
+            "A stripe must have at least 1 non-relay node.");
+        }
+      }
+    }
 
     List<String> replicaNodes = enabledNodeNames(nodes, DisasterRecoveryMode.REPLICA);
     // nothing to check when no replica nodes are configured

@@ -20,8 +20,6 @@ import org.junit.Test;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
 import org.terracotta.dynamic_config.test_support.DynamicConfigIT;
 
-import java.util.Random;
-
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.is;
@@ -445,9 +443,8 @@ public class UnsetCommand1x2IT extends DynamicConfigIT {
   @Test
   public void test_unset_relay_on_passive() {
     waitForActive(1);
-    waitForNPassives(1, 1);
-    Random random = new Random();
-    int relayId = random.nextInt(2) + 1;
+    // relay can only be enabled on a passive node
+    int relayId = waitForNPassives(1, 1)[0];
     String relay = getNodeName(1, relayId);
     assertThat(configTool("set", "-s", "localhost:" + getNodePort(),
       "-c", relay + ":relay=" + "true",

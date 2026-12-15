@@ -182,7 +182,7 @@ public class ReplicaRelayFailoverFailbackIT extends DynamicConfigIT {
     int replica2Port = getNode(STRIPE_2, newReplica).getTsaPort();
 
     // auto-restart for server to automatically transition to relay mode (as relay setting requires a restart)
-    assertThat(configTool("set", "-connect-to", address(STRIPE_1, DR_REPLICA), "-auto-restart",
+    assertThat(configTool("set", "-connect-to", address(STRIPE_1, DR_REPLICA),
       "-setting", getNodeName(STRIPE_1, drRelay) + ":relay=true", "-setting", getNodeName(STRIPE_1, drRelay) + ":replica-hostname=localhost", "-setting", getNodeName(STRIPE_1, drRelay) + ":replica-port=" + replica1Port,
       "-setting", getNodeName(STRIPE_2, drRelay) + ":relay=true", "-setting", getNodeName(STRIPE_2, drRelay) + ":replica-hostname=localhost", "-setting", getNodeName(STRIPE_2, drRelay) + ":replica-port=" + replica2Port), is(successful()));
 

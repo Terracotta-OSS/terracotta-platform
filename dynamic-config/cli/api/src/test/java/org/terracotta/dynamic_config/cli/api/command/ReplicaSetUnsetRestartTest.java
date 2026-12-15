@@ -17,7 +17,6 @@
 package org.terracotta.dynamic_config.cli.api.command;
 
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.terracotta.diagnostic.model.LogicalServerState;
 import org.terracotta.dynamic_config.api.model.Cluster;
@@ -53,6 +52,7 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -110,10 +110,7 @@ public class ReplicaSetUnsetRestartTest extends BaseTest {
 
     // Verified that info message for replica conversion restart was output
     verify(outputService).info(
-      eq("Performing automatic restart of nodes: {}. " +
-        "This change converts the cluster to a disaster recovery replica. " +
-        "If any node fails to restart, it will continue running with its previous configuration until restarted. " +
-        "Please verify the node status or restart manually."),
+      contains("This change converts the cluster to a disaster recovery replica."),
       eq("node1@localhost:9411, node2@localhost:9412")
     );
 

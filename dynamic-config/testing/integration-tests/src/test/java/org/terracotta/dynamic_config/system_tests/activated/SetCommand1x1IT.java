@@ -365,11 +365,7 @@ public class SetCommand1x1IT extends DynamicConfigIT {
     assertThat(configTool("set", "-s", "localhost:" + getNodePort(),
       "-c", "stripe.1.node.1.relay=" + "true",
       "-c", "stripe.1.node.1.replica-hostname=" + "localhost",
-      "-c", "stripe.1.node.1.replica-port=" + "9410"), allOf(is(successful())));
-
-    stopNode(1, 1);
-    startNode(1, 1);
-
-    waitForPassiveRelay(1, 1);
+      "-c", "stripe.1.node.1.replica-port=" + "9410"),
+      allOf(is(not(successful())), containsOutput("A stripe must have at least 1 non-relay node")));
   }
 }

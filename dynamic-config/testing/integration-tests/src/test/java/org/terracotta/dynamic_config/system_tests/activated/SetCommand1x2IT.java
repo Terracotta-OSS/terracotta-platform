@@ -18,19 +18,14 @@ package org.terracotta.dynamic_config.system_tests.activated;
 
 import org.junit.Test;
 import org.terracotta.dynamic_config.api.model.RawPath;
-import org.terracotta.dynamic_config.api.service.TopologyService;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
 import org.terracotta.dynamic_config.test_support.DynamicConfigIT;
 
-import java.util.stream.Stream;
-
-import static java.util.function.Predicate.isEqual;
-import static java.util.stream.IntStream.rangeClosed;
-import static java.util.stream.Stream.concat;
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.both;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
-import static org.junit.Assert.assertFalse;
+import static org.hamcrest.Matchers.not;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.containsOutput;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.successful;
 
@@ -119,6 +114,22 @@ public class SetCommand1x2IT extends DynamicConfigIT {
     startNode(1, passiveId);
 
     waitForPassiveRelay(1, passiveId);
+  }
+
+  @Test
+  public void testSetRelayOnActiveIsRejected() {
+    int activeId = waitForActive(1);
+    waitForNPassives(1, 1);
+
+    String prefix = "stripe.1.node." + activeId;
+    assertThat(configTool("set", "-connect-to", "localhost:" + getNodePort(),
+        "-setting", prefix + ".relay=true",
+        "-setting", prefix + ".replica-hostname=localhost",
+        "-setting", prefix + ".replica-port=9410"),
+      allOf(is(not(successful())), containsOutput("Relay can only be enabled on passive nodes.")));
+
+    // nothing changed: the active is still the active
+    assertThat(waitForActive(1), is(equalTo(activeId)));
   }
 
   @Test
