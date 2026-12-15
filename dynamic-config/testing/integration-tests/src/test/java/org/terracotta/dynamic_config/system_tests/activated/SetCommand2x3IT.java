@@ -85,15 +85,16 @@ public class SetCommand2x3IT extends DynamicConfigIT {
   public void testSetMultipleRelayWithAutoRestart() {
     waitForActive(1);
     waitForActive(2);
-    waitForPassives(1);
-    waitForPassives(2);
+    int[] passives1 = waitForNPassives(1, 2);
+    int[] passives2 = waitForNPassives(2, 2);
 
     int basePort = 9410;
 
     List<String> args = new ArrayList<>(List.of("set", "-auto-restart", "-connect-to", "localhost:" + getNodePort(1, 1)));
 
     for (int stripeId = 1; stripeId <= 2; stripeId++) {
-      for (int nodeId = 2; nodeId <= 3; nodeId++) {
+      int[] passives = stripeId == 1 ? passives1 : passives2;
+      for (int nodeId : passives) {
         String prefix = "stripe." + stripeId + ".node." + nodeId;
         args.addAll(List.of("-setting", prefix + ".relay=true"));
         args.addAll(List.of("-setting", prefix + ".replica-hostname=localhost"));
@@ -105,9 +106,11 @@ public class SetCommand2x3IT extends DynamicConfigIT {
 
     assertThat(configTool(cli), is(successful()));
 
-    waitForPassiveRelay(1, 2);
-    waitForPassiveRelay(1, 3);
-    waitForPassiveRelay(2, 2);
-    waitForPassiveRelay(2, 3);
+    for (int nodeId : passives1) {
+      waitForPassiveRelay(1, nodeId);
+    }
+    for (int nodeId : passives2) {
+      waitForPassiveRelay(2, nodeId);
+    }
   }
 }

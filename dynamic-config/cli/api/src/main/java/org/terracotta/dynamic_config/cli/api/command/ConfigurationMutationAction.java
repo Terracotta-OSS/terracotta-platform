@@ -184,9 +184,13 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
       // to sync configuration changes during passive sync
       final Collection<Endpoint> onlineRelayNodes = removeRelayNodes(onlineNodes);
 
+      // nodes on which relay is enabled by this change: they are still running as actives or passives and are restarted automatically to become relays
+      final Collection<Endpoint> nodesBecomingRelay = findNodesBecomingRelay(originalCluster, updatedCluster, onlineNodes.keySet());
+
       // cluster is active, we need to run a nomad change and eventually a restart
       MultiSettingNomadChange changes = getNomadChanges(updatedCluster);
       ensureClusterIsReadyForChange(originalCluster, onlineNodes, requiresAllNodesAlive());
+      ensureRelayIsNotEnabledOnActive(onlineNodes, nodesBecomingRelay);
       validateChangeOnRelayNodes(relayNodesToValidate, onlineRelayNodes, changes);
       output.info("Applying new configuration change(s) to activated nodes: {}", toString(onlineNodes.keySet()));
       runConfigurationChange(originalCluster, updatedCluster, onlineNodes, changes);
@@ -210,6 +214,12 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
           onlineRelayNodes,
           Duration.ofMillis(restartDelay.getQuantity(TimeUnit.MILLISECONDS)),
           EnumSet.of(ACTIVE, ACTIVE_RECONNECTING, PASSIVE, RELAY));
+      }
+      if (!nodesBecomingRelay.isEmpty()) {
+        // are excluded from the restarts below so that they are not restarted twice
+        nodesBecomingRelay.forEach(onlineNodes::remove);
+        nodesBecomingRelay.stream().map(Endpoint::getNodeName).forEach(nodesRequiringRestart::remove);
+        restartNodesForRelayConversion(nodesBecomingRelay);
       }
       // do we need to restart to apply the changes ?
       if (isConvertedToReplica(originalCluster, updatedCluster)) {
@@ -364,6 +374,22 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
     }
   }
 
+  /**
+   * Relay can only be enabled on passive nodes: an active node would have to restart to become a relay,
+   * giving up the active role, it cannot be ensured another node is able to take over from it
+   * (e.g. a relay swap such as {@code set A:relay=true B:relay=false}, where B is still running as a relay, leaves nothing to take over from A)
+   */
+  private void ensureRelayIsNotEnabledOnActive(Map<Endpoint, LogicalServerState> onlineNodes, Collection<Endpoint> nodesBecomingRelay) {
+    Collection<String> activeNodes = nodesBecomingRelay.stream()
+      .filter(endpoint -> onlineNodes.get(endpoint).isActive())
+      .map(Endpoint::getNodeName)
+      .collect(Collectors.toCollection(TreeSet::new));
+    if (!activeNodes.isEmpty()) {
+      throw new IllegalStateException("Cannot enable relay on active node(s): " + toString(activeNodes) +
+        ". Relay can only be enabled on passive nodes.");
+    }
+  }
+
   private void ensureReplicaIsNotDisabledDirectly() {
     if (allowReplicaUnset) {
       return;
@@ -434,11 +460,26 @@ public abstract class ConfigurationMutationAction extends ConfigurationAction {
   }
 
   private void restartNodesForReplicaConversion(Collection<Endpoint> endpoints) {
-    output.info("Performing automatic restart of nodes: {}. " +
-      "This change converts the cluster to a disaster recovery replica. " +
-      "If any node fails to restart, it will continue running with its previous configuration until restarted. " +
-      "Please verify the node status or restart manually.", toString(endpoints));
+    output.info("Performing automatic restart of nodes: {}." + lineSeparator() +
+      "This change converts the cluster to a disaster recovery replica." + lineSeparator() +
+      "If any node fails to restart, please verify the node status or restart manually.", toString(endpoints));
     restartNodes(endpoints, EnumSet.of(REPLICA_START, REPLICA, REPLICA_SUSPENDED, DIAGNOSTIC));
+  }
+
+  private Collection<Endpoint> findNodesBecomingRelay(Cluster originalCluster, Cluster updatedCluster, Collection<Endpoint> onlineEndpoints) {
+    Set<String> names = updatedCluster.getNodes().stream()
+      .filter(DisasterRecoveryMode::isRelay)
+      .filter(node -> originalCluster.getNode(node.getUID()).map(n -> !DisasterRecoveryMode.isRelay(n)).orElse(false))
+      .map(Node::getName)
+      .collect(Collectors.toSet());
+    return onlineEndpoints.stream().filter(endpoint -> names.contains(endpoint.getNodeName())).collect(toList());
+  }
+
+  private void restartNodesForRelayConversion(Collection<Endpoint> endpoints) {
+    output.info("Performing automatic restart of nodes: {}." + lineSeparator() +
+      "This change enables relay on these nodes, which must restart to become relay." + lineSeparator() +
+      "If any node fails to restart, please verify the node status or restart manually.", toString(endpoints));
+    restartNodes(endpoints, EnumSet.of(RELAY));
   }
 
   /**
