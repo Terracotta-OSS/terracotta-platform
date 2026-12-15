@@ -83,6 +83,7 @@ public class ReplicaFailoverAction extends RemoteAction {
     triggerFailover(nodesToPromote);
     waitForFailover(nodesToPromote, isConsistencyMode(originalCluster));
 
+    unsetAction.setAllowReplicaUnset(true);
     unsetAction.setNodes(nodes);
     List<ConfigurationInput> inputs = originalCluster.getNodes().stream().filter(DisasterRecoveryMode.REPLICA::isEnabled)
       .map(node -> new ConfigurationInput(node.getName() + ":" + SettingName.REPLICA))
