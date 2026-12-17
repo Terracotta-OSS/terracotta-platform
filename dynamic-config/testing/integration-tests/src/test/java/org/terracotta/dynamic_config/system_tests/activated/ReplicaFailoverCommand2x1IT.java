@@ -16,6 +16,8 @@
  */
 package org.terracotta.dynamic_config.system_tests.activated;
 
+import com.tc.util.concurrent.ThreadUtil;
+import java.time.Duration;
 import org.junit.Before;
 import org.junit.Test;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
@@ -30,6 +32,11 @@ import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.succe
 
 @ClusterDefinition(stripes = 2, autoStart = false)
 public class ReplicaFailoverCommand2x1IT extends DynamicConfigIT {
+
+  public ReplicaFailoverCommand2x1IT() {
+    super(Duration.ofMinutes(8));
+  }
+
   @Before
   public void before() throws Exception {
     startNode(1, 1);
@@ -38,7 +45,15 @@ public class ReplicaFailoverCommand2x1IT extends DynamicConfigIT {
     assertThat(configTool("set", "-s", "localhost:" + getNodePort(2, 1), "-c", "stripe.1.node.1.replica=true", "-c", "stripe.1.node.1.relay-hostname=" + "localhost", "-c", "stripe.1.node.1.relay-port=" + "9412", "-c", "stripe.1.node.1.relay-group-port=" + "9512"), is(successful()));
     assertThat(configTool("attach", "-t", "stripe", "-d", "localhost:" + getNodePort(1, 1), "-s", "localhost:" + getNodePort(2, 1)), is(successful()));
     activateCluster();
+    while (usingDiagnosticService("localhost", getNodePort(1, 1), ds->ds.getLogicalServerState().isUnknown())) {
+      System.out.println("server state is unknown");
+      ThreadUtil.reallySleep(1000);
+    }
     waitForPassiveReplicaStart(1, 1);
+    while (usingDiagnosticService("localhost", getNodePort(2, 1), ds->ds.getLogicalServerState().isUnknown())) {
+      System.out.println("server state is unknown");
+      ThreadUtil.reallySleep(1000);
+    }
     waitForPassiveReplicaStart(2, 1);
   }
 

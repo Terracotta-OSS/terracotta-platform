@@ -16,12 +16,14 @@
  */
 package org.terracotta.dynamic_config.system_tests.activation;
 
+import com.tc.util.concurrent.ThreadUtil;
 import org.junit.Test;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
 import org.terracotta.dynamic_config.test_support.DynamicConfigIT;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.time.Duration;
 import java.util.stream.IntStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -30,9 +32,15 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.containsOutput;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.successful;
+import org.terracotta.utilities.test.runtime.Os;
 
 @ClusterDefinition(stripes = 2, nodesPerStripe = 4, autoStart = false)
 public class ReplicaActivate2x1WithRelayLinkIT extends DynamicConfigIT {
+
+  public ReplicaActivate2x1WithRelayLinkIT() {
+    super(Os.isWindows() ? Duration.ofMinutes(12) : Duration.ofMinutes(8));
+  }
+
   @Test
   public void test_replica_activation_with_relay_link() throws Exception {
     setupPrimaryCluster();
@@ -106,8 +114,15 @@ public class ReplicaActivate2x1WithRelayLinkIT extends DynamicConfigIT {
 
     waitForRelayChangeToSync();
     waitForPassiveRelay(1, 4);
+    while (usingDiagnosticService("localhost", getNodePort(1, 4), ds->ds.getLogicalServerState().isUnknown())) {
+      System.out.println("server state is unknown");
+      ThreadUtil.reallySleep(1000);
+    }
     waitForPassiveRelay(2, 4);
-
+    while (usingDiagnosticService("localhost", getNodePort(2, 4), ds->ds.getLogicalServerState().isUnknown())) {
+      System.out.println("server state is unknown");
+      ThreadUtil.reallySleep(1000);
+    }
     // link should've been established between relay and replica nodes, replicas should transition to PASSIVE-REPLICA state
     waitUntilServerLogs(getNode(1, 1), "joined the cluster");
     waitUntilServerLogs(getNode(2, 1), "joined the cluster");

@@ -1,6 +1,6 @@
 /*
  * Copyright Terracotta, Inc.
- * Copyright IBM Corp. 2024, 2025
+ * Copyright IBM Corp. 2024, 2026
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,7 +19,7 @@ package org.terracotta.diagnostic.client;
 import org.terracotta.diagnostic.common.DiagnosticException;
 
 /**
- * Thrown when the diagnostic call returns null after a failure such as EntityException, InterruptedException or MessageCodecException.
+ * Thrown when the diagnostic call returns null after a failure such as EntityException, InterruptedException.
  * <p>
  * See DiagnosticEntityClientService for implementation details.
  *
