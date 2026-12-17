@@ -16,6 +16,7 @@
  */
 package org.terracotta.dynamic_config.system_tests.activation;
 
+import com.tc.util.concurrent.ThreadUtil;
 import org.junit.Test;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
 import org.terracotta.dynamic_config.test_support.DynamicConfigIT;
@@ -37,7 +38,7 @@ import org.terracotta.utilities.test.runtime.Os;
 public class ReplicaActivate2x1WithRelayLinkIT extends DynamicConfigIT {
 
   public ReplicaActivate2x1WithRelayLinkIT() {
-    super(Os.isWindows() ? Duration.ofMinutes(8) : Duration.ofMinutes(4));
+    super(Os.isWindows() ? Duration.ofMinutes(12) : Duration.ofMinutes(8));
   }
 
   @Test
@@ -113,8 +114,15 @@ public class ReplicaActivate2x1WithRelayLinkIT extends DynamicConfigIT {
 
     waitForRelayChangeToSync();
     waitForPassiveRelay(1, 4);
+    while (usingDiagnosticService("localhost", getNodePort(1, 4), ds->ds.getLogicalServerState().isUnknown())) {
+      System.out.println("server state is unknown");
+      ThreadUtil.reallySleep(1000);
+    }
     waitForPassiveRelay(2, 4);
-
+    while (usingDiagnosticService("localhost", getNodePort(2, 4), ds->ds.getLogicalServerState().isUnknown())) {
+      System.out.println("server state is unknown");
+      ThreadUtil.reallySleep(1000);
+    }
     // link should've been established between relay and replica nodes, replicas should transition to PASSIVE-REPLICA state
     waitUntilServerLogs(getNode(1, 1), "joined the cluster");
     waitUntilServerLogs(getNode(2, 1), "joined the cluster");

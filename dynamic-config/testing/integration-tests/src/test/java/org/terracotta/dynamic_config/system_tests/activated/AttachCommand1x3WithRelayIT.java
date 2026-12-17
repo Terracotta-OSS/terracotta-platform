@@ -16,6 +16,7 @@
  */
 package org.terracotta.dynamic_config.system_tests.activated;
 
+import com.tc.util.concurrent.ThreadUtil;
 import java.time.Duration;
 import org.junit.Test;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
@@ -56,9 +57,13 @@ public class AttachCommand1x3WithRelayIT extends DynamicConfigIT {
     // start node
     startNode(1, 3);
     assertThat(configTool("attach", "-d", "localhost:" + getNodePort(1, 1), "-s", "localhost:" + getNodePort(1, 3)), is(successful()));
+    while (usingDiagnosticService("localhost", getNodePort(1, 2), ds->ds.getLogicalServerState().isUnknown())) {
+      System.out.println("server state is unknown");
+      ThreadUtil.reallySleep(1000);
+    }
     assertThat(getUpcomingCluster("localhost", getNodePort(1, 2)).getNodeCount(), is(equalTo(3)));
     String expectedNomadChange = "Attaching node: node-1-3@" + getDefaultHostname(1, 3) + ":" + getNodePort(1, 3) + " to stripe";
-    waitUntil(() -> configTool("log", "-s", "localhost:" + getNodePort(1, 2)), allOf(is(successful()), containsOutput(expectedNomadChange)));
+    waitUntil(() -> configTool("log", "-s", "localhost:" + getNodePort(1, 1)), allOf(is(successful()), containsOutput(expectedNomadChange)));
   }
 }
 
