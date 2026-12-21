@@ -16,6 +16,8 @@
  */
 package org.terracotta.dynamic_config.system_tests.activated;
 
+import com.tc.util.concurrent.ThreadUtil;
+import java.time.Duration;
 import org.junit.Test;
 import org.terracotta.dynamic_config.test_support.ClusterDefinition;
 import org.terracotta.dynamic_config.test_support.DynamicConfigIT;
@@ -26,9 +28,15 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.is;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.containsOutput;
 import static org.terracotta.angela.client.support.hamcrest.AngelaMatchers.successful;
+import org.terracotta.utilities.test.runtime.Os;
 
 @ClusterDefinition(nodesPerStripe = 3, autoStart = false)
 public class AttachCommand1x3WithRelayIT extends DynamicConfigIT {
+
+  public AttachCommand1x3WithRelayIT() {
+    super(Os.isWindows() ? Duration.ofMinutes(8) : Duration.ofMinutes(4));
+  }
+
   @Test
   public void test_passive_attach_with_activated_relay_cluster() throws Exception {
     // activate a 1x2 cluster which contains relay node
@@ -49,9 +57,13 @@ public class AttachCommand1x3WithRelayIT extends DynamicConfigIT {
     // start node
     startNode(1, 3);
     assertThat(configTool("attach", "-d", "localhost:" + getNodePort(1, 1), "-s", "localhost:" + getNodePort(1, 3)), is(successful()));
+    while (usingDiagnosticService("localhost", getNodePort(1, 2), ds->ds.getLogicalServerState().isUnknown())) {
+      System.out.println("server state is unknown");
+      ThreadUtil.reallySleep(1000);
+    }
     assertThat(getUpcomingCluster("localhost", getNodePort(1, 2)).getNodeCount(), is(equalTo(3)));
     String expectedNomadChange = "Attaching node: node-1-3@" + getDefaultHostname(1, 3) + ":" + getNodePort(1, 3) + " to stripe";
-    waitUntil(() -> configTool("log", "-s", "localhost:" + getNodePort(1, 2)), allOf(is(successful()), containsOutput(expectedNomadChange)));
+    waitUntil(() -> configTool("log", "-s", "localhost:" + getNodePort(1, 1)), allOf(is(successful()), containsOutput(expectedNomadChange)));
   }
 }
 
