@@ -21,6 +21,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.RuleChain;
 import org.junit.rules.Timeout;
+import org.junit.runners.model.MultipleFailureException;
 import org.terracotta.angela.client.config.ConfigurationContext;
 import org.terracotta.angela.client.support.junit.AngelaOrchestratorRule;
 import org.terracotta.angela.client.support.junit.AngelaRule;
@@ -37,7 +38,6 @@ import org.terracotta.management.entity.nms.NmsConfig;
 import org.terracotta.management.entity.nms.client.NmsEntityFactory;
 import org.terracotta.management.entity.sample.client.CacheFactory;
 
-import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -90,8 +90,9 @@ public class DiagnosticAngelaIT {
   private Connection managementConnection;
 
   @Test
+  @SuppressWarnings("try")
   public void cluster_state_dump() throws Exception {
-    try {
+    try (AutoCloseable ignored = this::tearDown) {
       setUp();
 
       Properties properties = new Properties();
@@ -131,8 +132,6 @@ public class DiagnosticAngelaIT {
           fail("interrupted, " + missing.size() + " line(s) of state-dump-partial.txt still missing from the cluster state dump:\n" + String.join("\n", missing));
         }
       }
-    } finally {
-      tearDown();
     }
   }
 
@@ -158,15 +157,31 @@ public class DiagnosticAngelaIT {
   }
 
   private void tearDown() throws Exception {
+    List<Throwable> exceptions = new ArrayList<>();
     for (CacheFactory webappNode : webappNodes) {
       // the connection is null if the node failed to connect
-      if (webappNode.getConnection() != null) {
-        closeQuietly(webappNode.getConnection());
+      Connection connection = webappNode.getConnection();
+      if (connection != null) {
+        try {
+          webappNode.close();
+        } catch (Exception e) {
+          exceptions.add(e);
+          try {
+            connection.close();
+          } catch (Exception ce) {
+            exceptions.add(ce);
+          }
+        }
       }
     }
     if (managementConnection != null) {
-      managementConnection.close();
+      try {
+        managementConnection.close();
+      } catch (Exception e) {
+        exceptions.add(e);
+      }
     }
+    MultipleFailureException.assertEmpty(exceptions);
   }
 
   // same command line as the one angela builds for the node (see its server log), plus -auto-activate and the stripe
@@ -211,12 +226,6 @@ public class DiagnosticAngelaIT {
     cacheFactory.init();
   }
 
-  private static void closeQuietly(Connection connection) {
-    try {
-      connection.close();
-    } catch (IOException ignored) {
-    }
-  }
 
   private static ConfigurationContext createConfigurationContext() {
     return customConfigurationContext()
