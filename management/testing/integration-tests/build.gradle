@@ -1,6 +1,7 @@
 plugins {
   id 'org.terracotta.build.convention.java-library'
   id 'org.terracotta.build.convention.voltron-server'
+  id 'org.terracotta.build.convention.angela'
 }
 
 configurations {
@@ -18,6 +19,10 @@ dependencies {
   testCompileOnly "org.terracotta:client-api:$terracottaCoreVersion"
   testImplementation project(':dynamic-config:testing:galvan')
   testImplementation project(":lease:client")
+
+  angelaServerPlugins (project(':management:testing:entity')) {
+    exclude group: 'org.slf4j'
+  }
 
   pluginsImpl (project(':management:testing:entity')) {
     exclude group: 'org.slf4j'
@@ -38,6 +43,8 @@ var explodedPath = project(":platform-layout").layout.buildDirectory.dir("explod
 println "Testing path " + explodedPath
 
 test {
+    // The angela convention raises this to 3; Galvan tests in this module ran with Gradle's default of 1
+    maxParallelForks = 1
     jvmArgs "-XX:MaxDirectMemorySize=1536m"
     systemProperty "galvan.plugin", layout.buildDirectory.dir("plugin").get().toString()
     systemProperty "galvan.dir", layout.buildDirectory.dir("galvan").get().toString()
