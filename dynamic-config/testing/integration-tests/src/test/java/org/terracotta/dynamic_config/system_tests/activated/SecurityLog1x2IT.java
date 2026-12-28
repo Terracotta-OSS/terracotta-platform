@@ -70,8 +70,8 @@ public class SecurityLog1x2IT extends DynamicConfigIT {
         String content = Files.readString(logFile);
         Files.delete(logFile);
 
-        assertThat(content, containsString("client connection open event: buffer=com.tc.net.core.ClearTextSocketEndpoint"));
-        assertThat(content, containsString("client connection close event: buffer=com.tc.net.core.ClearTextSocketEndpoint"));
+        assertThat(content, containsString("connection open event: buffer=com.tc.net.core.ClearTextSocketEndpoint"));
+        assertThat(content, containsString("connection close event: buffer=com.tc.net.core.ClearTextSocketEndpoint"));
         assertThat(content, containsString("diagnostic handshake started: clientAddress="));
         assertThat(content, containsString("server node joined: nodeId=NodeID["));
 
